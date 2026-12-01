@@ -57,6 +57,7 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
   const screenCurved = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.15, side: THREE.DoubleSide })
   const shell = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5, side: THREE.DoubleSide })
   const stone = mat(0x52525b, 0.25, 'stone', 0.2)
+  const mirrorGlass = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 1, roughness: 0.05 })
   const SOFT_MATS = new Set<Mat>([white, linen, fabric, sofaFabric, cushion, accent])
 
   /** Box of size w×h×d centred on (x, z) with its base at height y; edges rounded according to the material */
@@ -178,6 +179,11 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
         box(g, darkWood, 0.04, 0.34, 0.04, Math.cos(a) * w * 0.32, 0, Math.sin(a) * w * 0.32)
       }
     },
+    // Wall mirror with a white frame (its LED strip is a device)
+    mirror: (g, w, d) => {
+      box(g, lacquer, w, 1.0, d, 0, 0.18)
+      box(g, mirrorGlass, w - 0.08, 0.92, 0.006, 0, 0.22, d / 2)
+    },
     // Stone top only, for an appliance standing underneath
     worktop: (g, w, d) => box(g, stone, w, 0.04, d, 0, COUNTER_H - 0.04),
   }
@@ -185,7 +191,7 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
   const DEFAULT_SIZE: Record<Furniture['kind'], [number, number]> = {
     bed: [1.6, 2], nightstand: [0.45, 0.4], table: [1.155, 0.895], chair: [0.52, 0.48],
     desk: [1.53, 0.77], officeChair: [0.48, 0.46], sofa: [2, 0.9], counter: [2, 0.6],
-    worktop: [0.6, 0.6], rug: [2, 1.4], coffeeTable: [0.8, 0.8],
+    worktop: [0.6, 0.6], rug: [2, 1.4], coffeeTable: [0.8, 0.8], mirror: [0.75, 0.03],
   }
 
   return (f) => {

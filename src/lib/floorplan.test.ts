@@ -111,7 +111,7 @@ describe('floorplan config', () => {
         expect(y).toBeLessThanOrEqual(Math.max(...ys))
       }
       // Room for the two bulbs of each side
-      expect(c.bulbGap).toBeLessThan(Math.min(Math.abs(c.to[0] - c.from[0]), Math.abs(c.to[1] - c.from[1])) - 2 * c.width)
+      if (!c.edges) expect(c.bulbGap).toBeLessThan(Math.min(Math.abs(c.to[0] - c.from[0]), Math.abs(c.to[1] - c.from[1])) - 2 * c.width)
     }
   })
 

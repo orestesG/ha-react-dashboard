@@ -1,15 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { IDENTITY, clampView, containRect, moveView } from './pan-zoom'
+import { IDENTITY, clampView, fitImage, moveView } from './pan-zoom'
 
 // A 1600×1000 image in a phone-shaped box: 320 wide, letterboxed top and bottom
 const BOX = { w: 320, h: 600 }
-const image = containRect(BOX.w, BOX.h, 1600, 1000)
+const image = { x: 0, y: 200, w: 320, h: 200 }
 const at = (x: number, y: number) => ({ x, y })
 
-describe('containRect', () => {
-  it('centres the image and letterboxes the short side', () => {
-    expect(image).toEqual({ x: 0, y: 200, w: 320, h: 200 })
-    expect(containRect(1000, 400, 1600, 1000)).toEqual({ x: 180, y: 0, w: 640, h: 400 })
+describe('fitImage', () => {
+  // The content is the central 800×500 of a 1600×1000 image
+  const crop = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }
+
+  it('fills a wide box with the content', () => {
+    const fit = fitImage(1000, 500, 1600, 1000, crop)
+    expect(fit.content).toEqual({ x: 100, y: 0, w: 800, h: 500 })
+    expect(fit).toMatchObject({ width: 1600, height: 1000, x: -300, y: -250 })
+  })
+
+  it('fits the width in a tall box, centred vertically', () => {
+    const fit = fitImage(400, 1000, 1600, 1000, crop)
+    expect(fit.content).toEqual({ x: 0, y: 375, w: 400, h: 250 })
+    expect(fit).toMatchObject({ width: 800, height: 500, x: -200, y: 250 })
+  })
+
+  it('leaves the padding free', () => {
+    expect(fitImage(1000, 540, 1600, 1000, crop, 20).content).toEqual({ x: 100, y: 20, w: 800, h: 500 })
   })
 })
 

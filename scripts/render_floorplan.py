@@ -15,17 +15,18 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 ARGS = sys.argv[sys.argv.index('--') + 1:]
-GLB, OUT = ARGS[0], ARGS[1]
+# Absolute: Blender doesn't resolve a relative render path against the working directory
+GLB, OUT = ARGS[0], os.path.abspath(ARGS[1])
 ONLY = set(ARGS[2].split(',')) if len(ARGS) > 2 else None
 os.makedirs(OUT, exist_ok=True)
 
-WIDTH, HEIGHT = 1600, 1000
+WIDTH, HEIGHT = 2400, 1500
 SAMPLES_BASE, SAMPLES_LIGHT = 192, 128
 # Lamp powers (W, Blender units), tuned against the exposure below
-ROOM_LAMP, STRIP_LAMP, COVE_BULB = 110, 28, 30
+ROOM_LAMP, STRIP_LAMP, COVE_BULB, ISLAND_EDGE = 110, 28, 30, 9
 EXPOSURE = 0.0
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -132,12 +133,39 @@ def add_light(name, kind, location, power, **props):
     return obj
 
 
+def edge_light(obj, centre, side):
+    """Strip hidden in the edge of a ceiling: an area light along it, aimed away from the centre (side 1) or
+    towards it (side -1) and a bit down."""
+    corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    middle = sum(corners, Vector()) / 8
+    size = [max(c[i] for c in corners) - min(c[i] for c in corners) for i in range(3)]
+    along = Vector((1, 0, 0)) if size[0] > size[1] else Vector((0, 1, 0))
+    out = middle - centre
+    out -= along * out.dot(along)
+    out.z = 0
+    out = out.normalized() * side
+    back = -(out + Vector((0, 0, -0.45))).normalized()   # a light shines along its local -Z
+    light = add_light(obj.name + '.light', 'AREA', middle + out * 0.04, ISLAND_EDGE,
+                      shape='RECTANGLE', size=max(size[0], size[1]), size_y=0.05)
+    light.rotation_euler = Matrix((along, back.cross(along), back)).transposed().to_euler()
+    light.visible_camera = False
+    return light
+
+
 lamps = {}   # device id → {'lights': [...], 'meshes': [...]}
+hidden = {}   # device id → (side, its edge strips)
+ceilings = {}   # device id → its flush ceiling lamps
 for obj in list(scene.objects):
     if obj.type != 'MESH' or ':' not in obj.name:
         continue
     kind, device = obj.name.split(':')[:2]
     device = device.split('.')[0]
+    if kind in ('edge-out', 'edge-in'):
+        hidden.setdefault(device, (1 if kind == 'edge-out' else -1, []))[1].append(obj)
+        continue
+    if kind == 'ceiling':
+        ceilings.setdefault(device, []).append(obj)
+        continue
     if kind not in ('lamp', 'bulb'):
         continue
     entry = lamps.setdefault(device, {'lights': [], 'meshes': []})
@@ -152,6 +180,19 @@ for obj in list(scene.objects):
         entry['lights'].append(add_light(obj.name + '.light', 'POINT', (x, y, 1.05), ROOM_LAMP, shadow_soft_size=0.12))
     else:
         entry['lights'].append(add_light(obj.name + '.light', 'POINT', (x, y, min(z, 1.0) - 0.06), STRIP_LAMP, shadow_soft_size=0.08))
+
+for device, meshes in ceilings.items():
+    # Like the pendant, the sources hang below the cut; several lamps share the power of the room
+    power = ROOM_LAMP / len(meshes) ** 0.8
+    lamps[device] = {'meshes': meshes, 'lights': [
+        add_light(o.name + '.light', 'POINT', (o.matrix_world.translation.x, o.matrix_world.translation.y, 1.05),
+                  power, shadow_soft_size=0.1) for o in meshes]}
+
+for device, (side, strips) in hidden.items():
+    corners = [o.matrix_world @ Vector(c) for o in strips for c in o.bound_box]
+    centre = sum(corners, Vector()) / len(corners)
+    # The strips are only seen lit: off, nothing hangs over the room
+    lamps[device] = {'lights': [edge_light(o, centre, side) for o in strips], 'meshes': strips, 'hidden': True}
 
 all_lights = [light for entry in lamps.values() for light in entry['lights']]
 
@@ -184,6 +225,8 @@ def base(name, sky, sky_strength, sun_strength, sun_color, sun_angle):
         light.hide_render = True
     for entry in lamps.values():
         set_glow(entry['meshes'], 0)
+        for obj in entry['meshes']:
+            obj.hide_render = entry.get('hidden', False)
     render(name, 'WEBP', SAMPLES_BASE, True)
 
 
@@ -201,7 +244,9 @@ for device, entry in sorted(lamps.items()):
         light.hide_render = light not in entry['lights']
     for other in lamps.values():
         set_glow(other['meshes'], 0)
-    set_glow(entry['meshes'], 6)
+        for obj in other['meshes']:
+            obj.hide_render = other.get('hidden', False) and other is not entry
+    set_glow(entry['meshes'], 2.5 if entry.get('hidden') else 6)
     render('light-' + device, 'JPEG', SAMPLES_LIGHT, False)
 
 print('ok', sorted(os.listdir(OUT)))

@@ -1,4 +1,4 @@
-// Pure pan/zoom math for an image drawn "object-contain" inside a box — tested in pan-zoom.test.ts
+// Pure fit and pan/zoom math for an image drawn inside a box — tested in pan-zoom.test.ts
 
 /** A point on screen = s · (point at zoom 1) + (x, y) */
 export interface View { s: number; x: number; y: number }
@@ -7,10 +7,24 @@ export interface Rect { x: number; y: number; w: number; h: number }
 
 export const IDENTITY: View = { s: 1, x: 0, y: 0 }
 
-/** Where an image of `iw`×`ih` lands when drawn "contain" (centred, letterboxed) in a `bw`×`bh` box */
-export function containRect(bw: number, bh: number, iw: number, ih: number): Rect {
-  const k = Math.min(bw / iw, bh / ih)
-  return { x: (bw - iw * k) / 2, y: (bh - ih * k) / 2, w: iw * k, h: ih * k }
+/** An image placed in a box so that its content (the part that matters) is as big as possible */
+export interface Fit {
+  /** Size the image is drawn at */
+  width: number
+  height: number
+  /** Offset of that image from the box's top left */
+  x: number
+  y: number
+  /** Where the content lands on screen */
+  content: Rect
+}
+
+/** Fits `crop` (fractions of an `iw`×`ih` image) centred in a `bw`×`bh` box with `pad` px around it */
+export function fitImage(bw: number, bh: number, iw: number, ih: number, crop: Rect, pad = 0): Fit {
+  const cw = crop.w * iw, ch = crop.h * ih
+  const k = Math.min(Math.max(0, bw - 2 * pad) / cw, Math.max(0, bh - 2 * pad) / ch)
+  const content = { x: (bw - cw * k) / 2, y: (bh - ch * k) / 2, w: cw * k, h: ch * k }
+  return { width: iw * k, height: ih * k, x: content.x - crop.x * iw * k, y: content.y - crop.y * ih * k, content }
 }
 
 /**

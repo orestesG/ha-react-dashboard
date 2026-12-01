@@ -10,10 +10,10 @@ import { useHAStore } from "../../store/ha-store";
 import { useEntity } from "../../hooks/useEntity";
 import { usePanZoom } from "../../hooks/usePanZoom";
 import { callService } from "../../lib/ha-client";
-import { centroid, coverOpenFraction, isActive, isUnavailable, vacuumToPlan, type Device, type DeviceKind, type Pt } from "../../lib/floorplan";
-import { IDENTITY, containRect, type View } from "../../lib/pan-zoom";
+import { coverOpenFraction, isActive, isUnavailable, vacuumToPlan, type Device, type DeviceKind, type Pt } from "../../lib/floorplan";
+import { IDENTITY, fitImage, type View } from "../../lib/pan-zoom";
 import { VACUUM_DEVICE_ID, VACUUM_MAP_CAMERA_ENTITY, devices, rooms, vacuumTransform } from "../../floorplan.config";
-import { FloorplanScene, STILL, WARM_WHITE, deviceHeight, projectStill, type SceneState, type ViewMode } from "./floorplan/FloorplanScene";
+import { FloorplanScene, STILL, WARM_WHITE, deviceHeight, projectStill, stillBounds, type SceneState, type ViewMode } from "./floorplan/FloorplanScene";
 import { StillView, type StillLight } from "./floorplan/StillView";
 import { LightTile } from "../controls/LightTile";
 import { CoverTile } from "../controls/CoverTile";
@@ -37,8 +37,14 @@ const KIND_ACTIVE_CLASS: Record<DeviceKind, string> = {
 };
 
 const SCENE_ENTITY_IDS = [...new Set([...devices.map((d) => d.entityId), VACUUM_MAP_CAMERA_ENTITY])];
-/** How far the still view zooms in: at ×4 a phone shows it near its 1600 px */
+/** How far the still view zooms in */
 const MAX_STILL_ZOOM = 4;
+/** Room left around the flat for the markers on its edges (px) */
+const STILL_PAD = 14;
+const STILL_CROP = stillBounds();
+/** The still image in a box of that size, cropped to the flat */
+const fitStill = (w: number, h: number) => fitImage(w, h, STILL.width, STILL.height, STILL_CROP, STILL_PAD);
+const stillContent = (w: number, h: number) => fitStill(w, h).content;
 
 interface Position { x: number; y: number; a?: number }
 
@@ -194,11 +200,11 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
   const hostRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const stillLayerRef = useRef<HTMLDivElement>(null);
+  const stillImageRef = useRef<HTMLDivElement>(null);
   /** Zoom of the still view (the live scene has its own camera) */
   const stillViewRef = useRef<View>(IDENTITY);
   const sceneRef = useRef<FloorplanScene | null>(null);
   const markerEls = useRef(new Map<string, HTMLElement>());
-  const roomEls = useRef(new Map<string, HTMLElement>());
   const robotPosRef = useRef<Pt | null>(null);
 
   // The pre-rendered still is the default; the live 3D scene only exists while its button is on
@@ -220,13 +226,19 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
     const scene = sceneRef.current;
     const host = hostRef.current;
     if (!host || (live && !scene)) return;
-    // The still is drawn "contain" inside the host, then zoomed
-    const img = containRect(host.clientWidth, host.clientHeight, STILL.width, STILL.height);
+    // The still is fitted inside the host, then zoomed
+    const fit = fitStill(host.clientWidth, host.clientHeight);
+    if (stillImageRef.current) {
+      const { style } = stillImageRef.current;
+      style.width = `${fit.width}px`;
+      style.height = `${fit.height}px`;
+      style.transform = `translate(${fit.x}px, ${fit.y}px)`;
+    }
     const { s, x: tx, y: ty } = stillViewRef.current;
     const project = (pos: Pt, h: number) => {
       if (scene) return scene.project(pos, h);
       const { u, v } = projectStill(pos, h);
-      return { x: tx + s * (img.x + u * img.w), y: ty + s * (img.y + v * img.h) };
+      return { x: tx + s * (fit.x + u * fit.width), y: ty + s * (fit.y + v * fit.height) };
     };
     const place = (el: HTMLElement | undefined, pos: Pt, h: number) => {
       if (!el) return;
@@ -238,7 +250,6 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
       const pos = d.id === VACUUM_DEVICE_ID ? robotPosRef.current ?? d.pos : d.pos;
       place(markerEls.current.get(d.id), pos, deviceHeight(d) + 0.35);
     }
-    for (const r of rooms) place(roomEls.current.get(r.id), centroid(r.points), 0);
   }, [live]);
 
   // Still view: pinch, drag, wheel or double tap zoom the image and the markers move with it
@@ -247,7 +258,7 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
     placeMarkers();
   }, [placeMarkers]);
   const stillZoom = usePanZoom(viewportRef, stillViewRef, {
-    enabled: !live, width: STILL.width, height: STILL.height, maxZoom: MAX_STILL_ZOOM, onChange: applyStillView,
+    enabled: !live, contentRect: stillContent, maxZoom: MAX_STILL_ZOOM, onChange: applyStillView,
   });
 
   useEffect(() => {
@@ -323,7 +334,10 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
         <div ref={viewportRef} className={`absolute inset-0 overflow-hidden select-none ${live ? "pointer-events-none" : "touch-none"}`}>
           {!live && (
             <div ref={stillLayerRef} className="absolute inset-0 origin-top-left">
-              <StillView night={night} lights={stillLights} />
+              {/* Sized and placed by placeMarkers */}
+              <div ref={stillImageRef} className="absolute left-0 top-0 origin-top-left">
+                <StillView night={night} lights={stillLights} />
+              </div>
             </div>
           )}
 
@@ -333,16 +347,6 @@ export function FloorplanCard({ headerStart }: { headerStart?: ReactNode } = {})
             </div>
           ) : (
             <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              {rooms.map((r) => (
-                <span
-                  key={r.id}
-                  ref={(el) => { if (el) roomEls.current.set(r.id, el); else roomEls.current.delete(r.id); }}
-                  className="absolute left-0 top-0 px-1.5 py-0.5 rounded-md bg-bg-secondary border border-border-main text-[11px] font-semibold uppercase tracking-wide text-text-secondary select-none"
-                  style={{ visibility: "hidden" }}
-                >
-                  {r.name}
-                </span>
-              ))}
               {devices.map((d) => (
                 <DeviceMarker key={d.id} device={d} selected={d.id === selectedId} showLabel={showLabels} onSelect={onSelect} register={register} />
               ))}

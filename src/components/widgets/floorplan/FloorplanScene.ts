@@ -9,6 +9,7 @@ import {
 import { centroid, pointAlong, splitWall, wallHit, wallLength, type Device, type DeviceKind, type Facing, type Pt } from '../../../lib/floorplan'
 import { boxUVsInMetres, createContactShadowTexture, createFloorTexture, createGlowTexture, createSurfaceNormal, createSurfaceTexture, loadFloorMaps, surfacesLoaded, createWallWashTexture, type FloorKind } from './textures'
 import { createFurnitureBuilder } from './furniture'
+import type { Rect } from '../../../lib/pan-zoom'
 
 export interface SceneState {
   /** Room id → colour (hex) of the light that is on there; absent = dark */
@@ -63,7 +64,7 @@ function toWorld(p: Pt, h = 0): THREE.Vector3 {
 }
 
 /** Fixed frame of the pre-rendered view: scripts/render_floorplan.py renders exactly this camera */
-export const STILL = { width: 1600, height: 1000, fov: 32, elevation: 52 }
+export const STILL = { width: 2400, height: 1500, fov: 32, elevation: 52 }
 
 /** Camera position that frames the whole flat, looking at the origin from `elevation` degrees above the floor */
 function framingPosition(aspect: number, fov: number, elevationDeg: number): THREE.Vector3 {
@@ -94,6 +95,17 @@ export function projectStill(pos: Pt, h: number): { u: number; v: number } {
   return { u: (p.x + 1) / 2, v: (1 - p.y) / 2 }
 }
 
+/** The part of the pre-rendered image that holds the flat and its markers (fractions of the image) */
+export function stillBounds(): Rect {
+  const points = [
+    ...ALL_POINTS.flatMap((p) => [projectStill(p, 0), projectStill(p, WALL_HEIGHT)]),
+    ...devices.map((d) => projectStill(d.pos, deviceHeight(d) + 0.35)),
+  ]
+  const us = points.map((p) => p.u), vs = points.map((p) => p.v)
+  const x = Math.min(...us), y = Math.min(...vs)
+  return { x, y, w: Math.max(...us) - x, h: Math.max(...vs) - y }
+}
+
 /** Whether a plan point falls inside a room (rooms are close to rectangles, so their bounds are enough) */
 function insideAnyRoom(p: Pt): boolean {
   return rooms.some((r) => {
@@ -118,10 +130,10 @@ export function deviceHeight(d: Device): number {
   }
 }
 
-function deviceGeometry(kind: DeviceKind): THREE.BufferGeometry | null {
+function deviceGeometry({ kind, length }: Device): THREE.BufferGeometry | null {
   switch (kind) {
     case 'light':     return new THREE.CylinderGeometry(0.2, 0.2, 0.11, 32)   // drum shade of a pendant lamp
-    case 'strip':     return new THREE.BoxGeometry(0.9, 0.04, 0.06)
+    case 'strip':     return new THREE.BoxGeometry(length ?? 0.9, 0.04, 0.06)
     case 'climate':   return new THREE.BoxGeometry(0.85, 0.28, 0.2)
     case 'projector': return new THREE.BoxGeometry(0.55, 0.14, 0.32)
     case 'speaker':   return new THREE.CylinderGeometry(0.07, 0.07, 0.1, 20)
@@ -175,6 +187,8 @@ export class FloorplanScene {
   private coveLights = new Map<string, THREE.PointLight[]>()
   private coveBulbs = new Map<string, THREE.Mesh[]>()
   private coveSlabs: THREE.Mesh[] = []
+  private hiddenStrips = new Map<string, { edges: 'out' | 'in'; strips: THREE.Mesh[] }>()
+  private ceilingLamps = new Map<string, THREE.Mesh[]>()
   private ground: THREE.Mesh
   private floorMaps: Promise<unknown>[] = []
   // Light scallops the cove bulbs throw on the wall beside them, per device
@@ -457,13 +471,18 @@ export class FloorplanScene {
     for (const d of devices) {
       // Drawn by buildCoves instead
       if (coves.some((c) => c.deviceId === d.id)) continue
-      const geo = deviceGeometry(d.kind)
+      if (d.ceiling) {
+        this.buildCeilingLamps(d, d.ceiling)
+        continue
+      }
+      const geo = deviceGeometry(d)
       if (!geo) continue
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
       const mesh = new THREE.Mesh(geo, mat)
       geo.computeBoundingBox()
       const half = ON_FLOOR.has(d.kind) ? (geo.boundingBox!.max.y - geo.boundingBox!.min.y) / 2 : 0
       mesh.position.copy(toWorld(d.pos, deviceHeight(d) + half))
+      if (d.facing) mesh.rotation.y = FACING_ANGLE[d.facing]
       mesh.castShadow = d.kind !== 'light' && d.kind !== 'strip'
       this.scene.add(mesh)
       if (d.kind === 'light') {
@@ -475,6 +494,21 @@ export class FloorplanScene {
       this.deviceMeshes.set(d.id, { mesh, mat, kind: d.kind })
       if (d.kind === 'vacuum') this.robot = mesh
     }
+  }
+
+  /** Flush ceiling lamps, drawn just above the cut of the walls; one device may switch several */
+  private buildCeilingLamps(d: Device, { shape, size, at = [d.pos] }: NonNullable<Device['ceiling']>) {
+    const geo = shape === 'round' ? new THREE.CylinderGeometry(size / 2, size / 2, 0.04, 28) : new THREE.BoxGeometry(size, 0.04, size)
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
+    const lamps = at.map((p) => {
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.position.copy(toWorld(p, WALL_HEIGHT + 0.05))
+      this.scene.add(mesh)
+      this.addGlow(d.id, mesh.position, 0.45 + size)
+      return mesh
+    })
+    this.deviceMeshes.set(d.id, { mesh: lamps[0], mat, kind: d.kind })
+    this.ceilingLamps.set(d.id, lamps)
   }
 
   /** Additive halo that stands in for bloom; shown while the device is active */
@@ -501,6 +535,10 @@ export class FloorplanScene {
       if (!device) continue
       const x0 = Math.min(cove.from[0], cove.to[0]), x1 = Math.max(cove.from[0], cove.to[0])
       const ya = Math.min(cove.from[1], cove.to[1]), yb = Math.max(cove.from[1], cove.to[1])
+      if (cove.edges) {
+        this.buildHiddenStrip(device, cove.edges, [x0, ya], [x1, yb], y0, slabMat)
+        continue
+      }
       const w = cove.width, g = cove.bulbGap / 2
       const mx = (x0 + x1) / 2, my = (ya + yb) / 2
       // Two full-length sides and two that fit between them. No shadows: the sun would darken the whole room.
@@ -542,6 +580,34 @@ export class FloorplanScene {
       this.coveLights.set(device.id, lights)
       this.washes.set(device.id, { mat: washMat, meshes: washMeshes })
     }
+  }
+
+  /**
+   * Strip hidden along the edges of a ceiling and the light it throws: outwards from a floating panel (seen through),
+   * or inwards from the inner lip of a ring, which is drawn by its own cove
+   */
+  private buildHiddenStrip(device: Device, edgesTo: 'out' | 'in', [x0, ya]: Pt, [x1, yb]: Pt, y: number, slabMat: THREE.Material) {
+    const my = (ya + yb) / 2, sign = edgesTo === 'out' ? 1 : -1
+    if (edgesTo === 'out') this.coveSlabs.push(this.addBox([x0, my], [x1, my], yb - ya, y, y + 0.04, slabMat, false))
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
+    // Each edge with the direction it shines to
+    const edges: [Pt, Pt, Pt][] = [
+      [[x0, ya], [x1, ya], [0, -1]], [[x0, yb], [x1, yb], [0, 1]],
+      [[x0, ya], [x0, yb], [-1, 0]], [[x1, ya], [x1, yb], [1, 0]],
+    ]
+    const strips: THREE.Mesh[] = []
+    const lights: THREE.PointLight[] = []
+    for (const [a, b, out] of edges) {
+      strips.push(this.addBox(a, b, 0.025, y - 0.02, y, mat, false))
+      const light = new THREE.PointLight(WARM_WHITE, 1, 2.2, 1.6)
+      light.position.copy(toWorld([(a[0] + b[0]) / 2 + sign * out[0] * 0.12, (a[1] + b[1]) / 2 + sign * out[1] * 0.12], y - 0.12))
+      light.visible = false
+      this.scene.add(light)
+      lights.push(light)
+    }
+    this.deviceMeshes.set(device.id, { mesh: strips[0], mat, kind: device.kind })
+    this.hiddenStrips.set(device.id, { edges: edgesTo, strips })
+    this.coveLights.set(device.id, lights)
   }
 
   /** Scallop on the solid wall found within `reach` of a bulb in direction `out`; null when there is none (open side, door, window) */
@@ -721,6 +787,8 @@ export class FloorplanScene {
 
     for (const [id, { mesh, kind }] of this.deviceMeshes) mesh.name = `${kind === 'light' || kind === 'strip' ? 'lamp' : 'device'}:${id}`
     for (const [id, bulbs] of this.coveBulbs) bulbs.forEach((b, i) => { b.name = `bulb:${id}:${i}` })
+    for (const [id, { edges, strips }] of this.hiddenStrips) strips.forEach((s, i) => { s.name = `edge-${edges}:${id}:${i}` })
+    for (const [id, lamps] of this.ceilingLamps) lamps.forEach((l, i) => { l.name = `ceiling:${id}:${i}` })
     this.wallMat.name = 'wall'
     this.wallTopMat.name = 'wallTop'
     this.glassMat.name = 'glass'

@@ -77,5 +77,5 @@ export function StillView({ night: isNight, lights }: Props) {
     return () => { cancelled = true }
   }, [isNight, signature])
 
-  return <canvas ref={canvasRef} width={STILL.width} height={STILL.height} className="absolute inset-0 w-full h-full object-contain" />
+  return <canvas ref={canvasRef} width={STILL.width} height={STILL.height} className="block w-full h-full" />
 }

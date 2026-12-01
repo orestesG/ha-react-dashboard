@@ -1,14 +1,13 @@
-// Pinch, drag, wheel and double-tap zoom over an image drawn "contain" inside an element (the still view of
+// Pinch, drag, wheel and double-tap zoom over an image drawn inside an element (the still view of
 // the floor plan). The view lives in a ref and goes out through `onChange`, without React state per frame;
 // the only state is whether it is zoomed, for a reset button.
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { IDENTITY, clampView, containRect, moveView, type View } from '../lib/pan-zoom'
+import { IDENTITY, clampView, moveView, type Rect, type View } from '../lib/pan-zoom'
 
 interface Options {
   enabled: boolean
-  /** Intrinsic size of the image */
-  width: number
-  height: number
+  /** Where the image's content is drawn at zoom 1 in a box of that size (must be a stable function) */
+  contentRect: (boxWidth: number, boxHeight: number) => Rect
   maxZoom: number
   /** Apply the view (it's also called after every resize) */
   onChange: (view: View) => void
@@ -22,7 +21,7 @@ const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_ZOOM = 2.5
 const ANIMATION_MS = 200
 
-export function usePanZoom(ref: RefObject<HTMLElement | null>, viewRef: RefObject<View>, { enabled, width, height, maxZoom, onChange }: Options) {
+export function usePanZoom(ref: RefObject<HTMLElement | null>, viewRef: RefObject<View>, { enabled, contentRect, maxZoom, onChange }: Options) {
   const [zoomed, setZoomed] = useState(false)
   const onChangeRef = useRef(onChange)
   const animateRef = useRef<(to: View) => void>(() => {})
@@ -34,7 +33,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, viewRef: RefObjec
     viewRef.current = IDENTITY
     let frame = 0
 
-    const clamp = (v: View) => clampView(v, containRect(el.clientWidth, el.clientHeight, width, height), el.clientWidth, el.clientHeight)
+    const clamp = (v: View) => clampView(v, contentRect(el.clientWidth, el.clientHeight), el.clientWidth, el.clientHeight)
     const apply = (v: View) => {
       viewRef.current = clamp(v)
       setZoomed(viewRef.current.s > 1.01)
@@ -142,7 +141,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, viewRef: RefObjec
       animateRef.current = () => {}
       setZoomed(false)
     }
-  }, [ref, viewRef, enabled, width, height, maxZoom])
+  }, [ref, viewRef, enabled, contentRect, maxZoom])
 
   const reset = useCallback(() => animateRef.current(IDENTITY), [])
   return { zoomed, reset }
