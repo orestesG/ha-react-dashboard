@@ -11,7 +11,7 @@ export default function PlanoApp({ panelMode = false, showMenuButton = false }: 
   const { error } = useHA(panelMode ? undefined : HA_URL, panelMode ? undefined : HA_TOKEN);
 
   return (
-    <div className="h-screen bg-bg-primary p-4 md:p-6 flex flex-col gap-3">
+    <div className="h-screen bg-bg-primary p-2 md:p-6 flex flex-col gap-3">
       {error && !panelMode && <p className="text-sm text-accent-red">{error}</p>}
       <div className="flex-1 min-h-0">
         <FloorplanCard headerStart={showMenuButton && <HAMenuButton />} />

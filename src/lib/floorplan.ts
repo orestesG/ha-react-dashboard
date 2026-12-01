@@ -108,6 +108,12 @@ export interface Device {
   pos: Pt
   /** Height of the object (m). Defaults by `kind` */
   h?: number
+  /** Wall-mounted objects (air conditioner, LED strip, projector): where their front looks. Without it they run along the long axis */
+  facing?: Facing
+  /** Length of a LED strip (m) */
+  length?: number
+  /** A `light` made of flush ceiling lamps instead of a pendant: their shape, side or diameter (m) and where they are (default: `pos`) */
+  ceiling?: { shape: 'round' | 'square'; size: number; at?: Pt[] }
   /** Counts as the light of its room (lights the floor when on) */
   lightsRoom?: boolean
   /** Second entity to show (e.g. humidity next to the temperature) */
@@ -121,7 +127,7 @@ export interface Device {
 export type Facing = 'x+' | 'x-' | 'y+' | 'y-'
 
 export interface Furniture {
-  kind: 'bed' | 'nightstand' | 'table' | 'chair' | 'desk' | 'officeChair' | 'sofa' | 'counter' | 'worktop' | 'rug' | 'coffeeTable'
+  kind: 'bed' | 'nightstand' | 'table' | 'chair' | 'desk' | 'officeChair' | 'sofa' | 'counter' | 'worktop' | 'rug' | 'coffeeTable' | 'mirror'
   /** Centre of the piece */
   pos: Pt
   /** Front: foot of the bed, user's side of the desk, seat of chairs and sofa, doors of the counter */
@@ -131,17 +137,24 @@ export interface Furniture {
 }
 
 /** Lowered perimeter ceiling with recessed bulbs, drawn as a ring at the height where the walls are cut */
-export interface Cove {
-  /** Device (from `devices`) that turns its bulbs on; replaces the object of that device */
+export type Cove = {
+  /** Device (from `devices`) that turns its light on; replaces the object of that device */
   deviceId: string
   /** Opposite corners of the outer rectangle */
   from: Pt
   to: Pt
-  /** Width of the lowered ceiling */
-  width: number
-  /** Two bulbs per side, centred on the side and this far apart */
-  bulbGap: number
-}
+} & (
+  /** LED strip hidden along the four edges of a ceiling: 'out' around a floating panel ("island"), 'in' on the inner lip of a ring */
+  | { edges: 'out' | 'in' }
+  /** Ring of lowered ceiling with recessed bulbs */
+  | {
+    edges?: undefined
+    /** Width of the lowered ceiling */
+    width: number
+    /** Two bulbs per side, centred on the side and this far apart */
+    bulbGap: number
+  }
+)
 
 /** Robot map frame (mm) → plan frame (m). The robot's x runs along the flat, its y across it. */
 export interface VacuumTransform {
