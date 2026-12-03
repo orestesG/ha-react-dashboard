@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { colorEffectsOf, effectRgb, nearestColorEffect } from "./effect-light";
 
-// Effect list of light.led_oficina (LED Infrared, generic 44-key remote)
+// Effect list of light.cuarto_secundario_led_cielo (LED Infrared, generic 44-key remote)
 const LED_44 = [
   "auto", "fade3", "fade7", "flash", "jump3", "jump7", "diy1", "diy2", "diy3", "diy4", "diy5", "diy6",
   "red", "green", "blue", "white", "tomato", "light_green", "deep_blue", "floral_white", "orange",
