@@ -33,7 +33,7 @@ export function Oficina() {
       <LightTile entityId="light.cuarto_secundario_led_monitor_luz" name="LED Monitor" />
       <LightTile entityId="light.cuarto_secundario_led_cielo" name="Luces LED" />
       <CoverTile entityId="cover.cuarto_secundario_persiana" name="Persiana" />
-      <ClimateCard entityId="climate.aire_cuarto_chico" name="Aire" displayScriptId="script.luz_display_aire_chico" displayOffEntityId="input_boolean.aire_cuarto_chico_display_apagado" />
+      <ClimateCard entityId="climate.cuarto_secundario_aire" name="Aire" displayScriptId="script.luz_display_aire_chico" displayOffEntityId="input_boolean.cuarto_secundario_aire_display_apagado" />
       <SwitchTile entityId="switch.bano_calo_ventilador" name="Suko" />
       <MotionSensor entityId="binary_sensor.cuarto_secundario_movimiento_ocupacion" />
     </AreaCard>
