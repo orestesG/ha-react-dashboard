@@ -48,10 +48,10 @@ function MiniDonut({ values }: { values: number[] }) {
 
 /** Header chip: month's UTE spend + a tiny donut of the tariff split. */
 export function EnergyChip({
-  gastoEntityId = 'sensor.ute_8647965855_gasto_actual',
-  puntaEntityId = 'sensor.ute_8647965855_consumo_punta',
-  llanoEntityId = 'sensor.ute_8647965855_consumo_llano',
-  valleEntityId = 'sensor.ute_8647965855_consumo_valle',
+  gastoEntityId = 'sensor.ute_gasto_actual',
+  puntaEntityId = 'sensor.ute_consumo_punta',
+  llanoEntityId = 'sensor.ute_consumo_llano',
+  valleEntityId = 'sensor.ute_consumo_valle',
 }: EnergyChipProps) {
   const { entity: gasto, loading } = useEntity(gastoEntityId)
   const punta = useEntity(puntaEntityId)

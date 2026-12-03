@@ -31,18 +31,18 @@ export function Cocina() {
       name="Cocina"
       icon={CookingPot}
       iconColor="accent-orange"
-      tempEntityId="sensor.sonoff_snzb_02d_temperature"
-      humidityEntityId="sensor.sonoff_snzb_02d_humidity"
+      tempEntityId="sensor.cocina_ambiente_temperatura"
+      humidityEntityId="sensor.cocina_ambiente_humedad"
     >
-      <SwitchTile entityId="switch.sonoff_10027c9f9d_1" name="Luz" />
+      <SwitchTile entityId="switch.cocina_luz" name="Luz" />
       <LeakSensor
-        entityId="binary_sensor.detector_fuga_agua"
-        batteryEntityId="sensor.detector_fuga_agua_battery"
+        entityId="binary_sensor.cocina_fuga_agua_1"
+        batteryEntityId="sensor.cocina_fuga_agua_1_bateria"
         name="Detector Agua 1"
       />
       <LeakSensor
-        entityId="binary_sensor.cocina_dtector_fuga_agua"
-        batteryEntityId="sensor.cocina_dtector_fuga_agua_battery"
+        entityId="binary_sensor.cocina_fuga_agua_2"
+        batteryEntityId="sensor.cocina_fuga_agua_2_bateria"
         name="Detector Agua 2"
       />
     </AreaCard>

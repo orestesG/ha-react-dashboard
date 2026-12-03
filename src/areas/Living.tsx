@@ -13,18 +13,18 @@ export function Living() {
       name="Living"
       icon={Sofa}
       iconColor="accent-green"
-      tempEntityId="sensor.living_room_sensor_temperature"
-      humidityEntityId="sensor.living_room_sensor_humidity"
+      tempEntityId="sensor.living_ambiente_temperatura"
+      humidityEntityId="sensor.living_ambiente_humedad"
     >
       <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(120px,1fr))]">
-        <SwitchTile entityId="switch.sonoff_1002807067_1" name="Luz Principal" />
-        <SwitchTile entityId="switch.sonoff_10020c54d4_1" name="Cenefa" />
+        <SwitchTile entityId="switch.living_luz_principal" name="Luz Principal" />
+        <SwitchTile entityId="switch.living_luz_cenefa" name="Cenefa" />
       </div>
-      <LightTile entityId="light.sonoff_1002307762" name="Espejo LED" />
-      <CoverTile entityId="cover.sonoff_10023e4c70" name="Persiana" />
+      <LightTile entityId="light.living_led_espejo" name="Espejo LED" />
+      <CoverTile entityId="cover.living_persiana" name="Persiana" />
       <CoverTile entityId="cover.curtain_3_c564" name="Cortina" />
-      <MediaPlayerCard entityId="media_player.the_premiere" name="TV" />
-      <ClimateCard entityId="climate.el_seco" name="El Seco" />
+      <MediaPlayerCard entityId="media_player.cuarto_principal_proyector" name="TV" />
+      <ClimateCard entityId="climate.living_deshumidificador" name="El Seco" />
     </AreaCard>
   );
 }

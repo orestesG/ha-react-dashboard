@@ -35,15 +35,15 @@ interface EnergyChartProps {
 }
 
 export function EnergyChart({
-  actualEntityId = "sensor.ute_8647965855_consumo_actual",
-  puntaEntityId = "sensor.ute_8647965855_consumo_punta",
-  llanoEntityId = "sensor.ute_8647965855_consumo_llano",
-  valleEntityId = "sensor.ute_8647965855_consumo_valle",
-  gastoEntityId = "sensor.ute_8647965855_gasto_actual",
-  deudaEntityId = "sensor.ute_8647965855_deuda_total",
-  historialEntityId = "sensor.ute_8647965855_historial_mensual",
-  facturacionEntityId = "sensor.ute_8647965855_historial_facturacion",
-  proximaEntityId = "sensor.ute_8647965855_proxima_actualizacion",
+  actualEntityId = "sensor.ute_consumo_actual",
+  puntaEntityId = "sensor.ute_consumo_punta",
+  llanoEntityId = "sensor.ute_consumo_llano",
+  valleEntityId = "sensor.ute_consumo_valle",
+  gastoEntityId = "sensor.ute_gasto_actual",
+  deudaEntityId = "sensor.ute_deuda_total",
+  historialEntityId = "sensor.ute_historial_mensual",
+  facturacionEntityId = "sensor.ute_historial_facturacion",
+  proximaEntityId = "sensor.ute_proxima_actualizacion",
 }: EnergyChartProps) {
   const actual = useEntity(actualEntityId);
   const punta = useEntity(puntaEntityId);
