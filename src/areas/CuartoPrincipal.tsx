@@ -18,7 +18,7 @@ export function CuartoPrincipal() {
       <SwitchTile entityId="switch.cuarto_principal_luz" name="Luz" />
       <LightTile entityId="light.cuarto_principal_led_cielo" name="LED Cielo" />
       <CoverTile entityId="cover.cuarto_principal_persiana" name="Persiana" />
-      <ClimateCard entityId="climate.aire_cuarto_principal_2" name="Aire" displayScriptId="script.luz_display_aire_principal" displayOffEntityId="input_boolean.aire_cuarto_principal_display_apagado" />
+      <ClimateCard entityId="climate.cuarto_principal_aire" name="Aire" displayScriptId="script.luz_display_aire_principal" displayOffEntityId="input_boolean.cuarto_principal_aire_display_apagado" />
     </AreaCard>
   );
 }
