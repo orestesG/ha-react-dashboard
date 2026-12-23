@@ -9,6 +9,8 @@ export interface Opening {
   at: number
   width: number
   kind: 'door' | 'window'
+  /** A passage without door casing */
+  bare?: boolean
   /** Height of a window's sill (m); defaults to the plan's sill height */
   sill?: number
   /** Cover entity drawn as a blind in a window */
@@ -32,6 +34,7 @@ export interface WallPiece {
   start: number
   end: number
   kind: 'solid' | 'door' | 'window'
+  bare?: boolean
   sill?: number
   cover?: string
   curtain?: string
@@ -59,7 +62,7 @@ export function splitWall(wall: Wall): WallPiece[] {
     const end = Math.min(len, o.at + o.width)
     if (end <= start) continue
     if (start > cursor) pieces.push({ start: cursor, end: start, kind: 'solid' })
-    pieces.push({ start, end, kind: o.kind, ...(o.sill !== undefined && { sill: o.sill }), ...(o.cover && { cover: o.cover }), ...(o.curtain && { curtain: o.curtain }) })
+    pieces.push({ start, end, kind: o.kind, ...(o.bare && { bare: true }), ...(o.sill !== undefined && { sill: o.sill }), ...(o.cover && { cover: o.cover }), ...(o.curtain && { curtain: o.curtain }) })
     cursor = end
   }
   if (cursor < len) pieces.push({ start: cursor, end: len, kind: 'solid' })
@@ -77,6 +80,30 @@ export function wallHit(wall: Wall, p: Pt, q: Pt): number | null {
   const u = (dx * ry - dy * rx) / den      // along p→q, 0..1
   if (t < 0 || t > 1 || u < 0 || u > 1) return null
   return t * Math.hypot(rx, ry)
+}
+
+/** Where an object at `p` hangs on the closest wall face within `reach` (m): the point on the face and the direction out of it, or null */
+export function nearestWallFace(walls: Wall[], p: Pt, reach: number, defaultT: number): { pos: Pt; out: Pt } | null {
+  let best: { pos: Pt; out: Pt } | null = null
+  let bestGap = reach
+  for (const wall of walls) {
+    const len = wallLength(wall)
+    if (!len) continue
+    const dir: Pt = [(wall.to[0] - wall.from[0]) / len, (wall.to[1] - wall.from[1]) / len]
+    const dx = p[0] - wall.from[0], dy = p[1] - wall.from[1]
+    const along = dx * dir[0] + dy * dir[1]
+    // Only solid stretches can hold something
+    if (!splitWall(wall).some((piece) => piece.kind === 'solid' && along >= piece.start && along <= piece.end)) continue
+    const side = dx * -dir[1] + dy * dir[0]
+    const half = (wall.t ?? defaultT) / 2
+    const gap = Math.abs(side) - half
+    if (gap >= bestGap) continue
+    const out: Pt = side < 0 ? [dir[1], -dir[0]] : [-dir[1], dir[0]]
+    const on = pointAlong(wall, along)
+    bestGap = gap
+    best = { pos: [on[0] + out[0] * half, on[1] + out[1] * half], out }
+  }
+  return best
 }
 
 export function centroid(points: Pt[]): Pt {
@@ -110,6 +137,10 @@ export interface Device {
   h?: number
   /** Wall-mounted objects (air conditioner, LED strip, projector): where their front looks. Without it they run along the long axis */
   facing?: Facing
+  /** A `climate` that stands on the floor (portable unit, dehumidifier) instead of hanging on the wall */
+  standing?: boolean
+  /** Inside a piece of furniture: only its marker is shown */
+  hidden?: boolean
   /** Length of a LED strip (m) */
   length?: number
   /** A `light` made of flush ceiling lamps instead of a pendant: their shape, side or diameter (m) and where they are (default: `pos`) */
@@ -128,12 +159,17 @@ export type Facing = 'x+' | 'x-' | 'y+' | 'y-'
 
 export interface Furniture {
   kind: 'bed' | 'nightstand' | 'table' | 'chair' | 'desk' | 'officeChair' | 'sofa' | 'counter' | 'worktop' | 'rug' | 'coffeeTable' | 'mirror'
+    | 'wallUnits' | 'fridge' | 'oven' | 'bar' | 'bin' | 'tablet' | 'toilet' | 'bidet' | 'closet' | 'closetDoors' | 'vanity' | 'shower' | 'plant'
   /** Centre of the piece */
   pos: Pt
   /** Front: foot of the bed, user's side of the desk, seat of chairs and sofa, doors of the counter */
   facing: Facing
   /** [width, depth] when it is not the default size */
   size?: [number, number]
+  /** Wooden doors under a black granite top, for a `counter` (default: white doors, grey stone) */
+  wood?: boolean
+  /** Built into a `counter` or `worktop`: what and how far from its centre (m, towards its left as seen from the front) */
+  fixtures?: { kind: 'sink' | 'hob'; at: number }[]
 }
 
 /** Lowered perimeter ceiling with recessed bulbs, drawn as a ring at the height where the walls are cut */

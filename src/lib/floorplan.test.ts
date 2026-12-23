@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HassEntity } from 'home-assistant-js-websocket'
-import { centroid, coverOpenFraction, isActive, pointAlong, splitWall, vacuumToPlan, wallHit, type Wall } from './floorplan'
+import { centroid, coverOpenFraction, isActive, nearestWallFace, pointAlong, splitWall, vacuumToPlan, wallHit, type Wall } from './floorplan'
 import { coves, devices, furniture, rooms, walls } from '../floorplan.config'
 
 const entity = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) =>
@@ -120,5 +120,28 @@ describe('floorplan config', () => {
       const len = Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1])
       for (const o of w.openings ?? []) expect(o.at + o.width).toBeLessThanOrEqual(len)
     }
+  })
+})
+
+describe('nearestWallFace', () => {
+  const wall: Wall = { from: [0, 0], to: [4, 0], t: 0.2, openings: [{ at: 1, width: 1, kind: 'door' }] }
+
+  it('lands on the face that looks at the point, whichever side it is on', () => {
+    expect(nearestWallFace([wall], [3, 0.4], 0.5, 0.14)).toEqual({ pos: [3, 0.1], out: [-0, 1] })
+    const below = nearestWallFace([wall], [3, -0.4], 0.5, 0.14)
+    expect(below?.pos).toEqual([3, -0.1])
+    expect(below?.out[1]).toBe(-1)
+  })
+
+  it('ignores openings and walls out of reach', () => {
+    expect(nearestWallFace([wall], [1.5, 0.3], 0.5, 0.14)).toBeNull()
+    expect(nearestWallFace([wall], [3, 0.7], 0.5, 0.14)).toBeNull()
+  })
+
+  it('picks the closest wall, with the default thickness', () => {
+    const side: Wall = { from: [4, 0], to: [4, 3] }
+    const face = nearestWallFace([wall, side], [3.7, 1], 1, 0.14)
+    expect(face?.pos[0]).toBeCloseTo(3.93)
+    expect(face?.pos[1]).toBeCloseTo(1)
   })
 })

@@ -22,12 +22,12 @@ CACHE = ARGS[1] if len(ARGS) > 1 else os.path.join(OUT, '_src')
 os.makedirs(OUT, exist_ok=True)
 os.makedirs(CACHE, exist_ok=True)
 
-# output name → Poly Haven asset and brightness gain. The real size of each one is in PBR_SPAN / perMetre (textures.ts)
+# output name → Poly Haven asset, brightness gain and saturation kept. The real size of each one is in PBR_SPAN / perMetre (textures.ts)
 FLOORS = {
-    'floor-wood': ('herringbone_parquet', 1.0),   # 3.4 m per repeat
-    'floor-tile': ('marble_01', 1.0),             # 1.5 m
-    'floor-dark': ('granite_tile', 0.5),          # 2.3 m; darkened to a black tile
-    'floor-deck': ('wood_floor_deck', 1.0),       # 1.8 m
+    'floor-wood': ('herringbone_parquet', 1.0, 0.88),   # 3.4 m per repeat
+    'floor-tile': ('marble_01', 1.0, 0.7),             # 1.5 m
+    'floor-dark': ('granite_tile', 0.6, 0.6),          # 2.3 m; darkened to a black tile
+    'floor-deck': ('wood_floor_deck', 1.25, 0.42),       # 1.8 m
 }
 # asset, mean brightness of the detail map, contrast kept
 SURFACES = {
@@ -90,8 +90,10 @@ def renormalize(n):
 
 
 # ── Floors: colour at 1k, normal and roughness at 512 ─────────────────────────
-for name, (asset, gain) in FLOORS.items():
-    save(name + '-color', load(fetch(asset, 'color')) * gain, 80)
+for name, (asset, gain, saturation) in FLOORS.items():
+    rgb = load(fetch(asset, 'color'))
+    grey = (rgb @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    save(name + '-color', (grey + (rgb - grey) * saturation) * gain, 80)
     save(name + '-normal', renormalize(half(load(fetch(asset, 'normal')))), 82)
     save(name + '-rough', half(load(fetch(asset, 'rough'))), 80)
     print('floor', name, flush=True)
