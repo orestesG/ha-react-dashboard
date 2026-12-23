@@ -64,7 +64,8 @@ export function StillView({ night: isNight, lights }: Props) {
           tctx.globalCompositeOperation = 'multiply'
           tctx.fillStyle = `#${Number(lit[i][1]).toString(16).padStart(6, '0')}`
           tctx.fillRect(0, 0, width, height)
-          ctx.globalCompositeOperation = 'lighter'
+          // Screen, not a plain sum: where several lamps overlap the walls keep their shading instead of clipping
+          ctx.globalCompositeOperation = 'screen'
           ctx.drawImage(tint, 0, 0)
         })
         // The layers are opaque black around the flat: cut them back to the silhouette of the base

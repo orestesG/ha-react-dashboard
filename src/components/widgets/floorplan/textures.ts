@@ -368,6 +368,57 @@ export function createWallWashTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Occlusion drawn on the floor: blurred walls and furniture, clipped to the rooms. Plan metres, covering
+ * exactly the bounds of `polygons`; oriented like createContactShadowTexture.
+ */
+export function createFloorShadeTexture(
+  polygons: [number, number][][],
+  lines: { from: [number, number]; to: [number, number]; t: number }[],
+  boxes: { from: [number, number]; to: [number, number] }[],
+): THREE.CanvasTexture {
+  const pts = polygons.flat()
+  const minX = Math.min(...pts.map((p) => p[0])), maxX = Math.max(...pts.map((p) => p[0]))
+  const minY = Math.min(...pts.map((p) => p[1])), maxY = Math.max(...pts.map((p) => p[1]))
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  const k = canvas.width / (maxY - minY)   // px per metre
+  canvas.height = Math.round(k * (maxX - minX))
+  const ctx = canvas.getContext('2d')!
+  const at = ([x, y]: [number, number]): [number, number] => [(y - minY) * k, (maxX - x) * k]
+  ctx.beginPath()
+  for (const poly of polygons) {
+    poly.forEach((p, i) => (i ? ctx.lineTo(...at(p)) : ctx.moveTo(...at(p))))
+    ctx.closePath()
+  }
+  ctx.clip()
+  // Drawn off-canvas: only the blurred shadow lands inside
+  const off = canvas.width * 2
+  ctx.shadowOffsetX = off
+  ctx.strokeStyle = ctx.fillStyle = '#000'
+  for (const [blur, alpha] of [[0.35, 0.5], [0.09, 0.45]]) {
+    ctx.shadowBlur = blur * k
+    ctx.shadowColor = `rgba(0, 0, 0, ${alpha})`
+    ctx.beginPath()
+    for (const { from, to, t } of lines) {
+      const a = at(from), b = at(to)
+      ctx.lineWidth = t * k
+      ctx.moveTo(a[0] - off, a[1])
+      ctx.lineTo(b[0] - off, b[1])
+    }
+    ctx.stroke()
+    ctx.beginPath()
+    for (const { from, to } of boxes) {
+      const a = at(from), b = at(to)
+      ctx.rect(Math.min(a[0], b[0]) - off, Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))
+    }
+    ctx.fill()
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+/**
  * Blurred silhouette of the flat, used as a fake contact shadow on the ground.
  * `polygons` are in plan metres (x across, y along); the texture covers their bounds plus `margin`.
  */

@@ -2,12 +2,13 @@
 // it renders on demand (no animation loop) and reports each frame so HTML markers can follow.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {
   SILL_HEIGHT, WALL_HEIGHT, WALL_THICKNESS, coves, devices, furniture, rooms, walls,
 } from '../../../floorplan.config'
-import { centroid, pointAlong, splitWall, wallHit, wallLength, type Device, type DeviceKind, type Facing, type Pt } from '../../../lib/floorplan'
-import { boxUVsInMetres, createContactShadowTexture, createFloorTexture, createGlowTexture, createSurfaceNormal, createSurfaceTexture, loadFloorMaps, surfacesLoaded, createWallWashTexture, type FloorKind } from './textures'
+import { centroid, nearestWallFace, pointAlong, splitWall, wallHit, wallLength, type Device, type DeviceKind, type Facing, type Pt } from '../../../lib/floorplan'
+import { boxUVsInMetres, createContactShadowTexture, createFloorShadeTexture, createFloorTexture, createGlowTexture, createSurfaceNormal, createSurfaceTexture, loadFloorMaps, surfacesLoaded, createWallWashTexture, type FloorKind } from './textures'
 import { createFurnitureBuilder } from './furniture'
 import type { Rect } from '../../../lib/pan-zoom'
 
@@ -39,9 +40,9 @@ interface Palette {
   env: number
 }
 
-const LIGHT: Palette = { wall: 0xdfe1e3, wallTop: 0x64748b, blind: 0x94a3b8, glass: 0x7dd3fc, device: 0xd6d3d1, hemi: 0.55, sun: 2.3, sunColor: 0xfff1d6, roomLight: 14, shadow: 0.35, glow: 0.45, exposure: 1.1, env: 0.45, coveLight: 1.2 }
+const LIGHT: Palette = { wall: 0xe6e3dd, wallTop: 0x5b5f66, blind: 0x94a3b8, glass: 0x7dd3fc, device: 0xd6d3d1, hemi: 0.5, sun: 2.6, sunColor: 0xffe9c9, roomLight: 8, shadow: 0.35, glow: 0.35, exposure: 1.12, env: 0.42, coveLight: 0.8 }
 // Night: a faint moonlight so the flat reads, and warm pools from whatever lamp is on
-const DARK: Palette  = { wall: 0xcbced2, wallTop: 0x334155, blind: 0x334155, glass: 0x38bdf8, device: 0x9ca3af, hemi: 0.12, sun: 0.4, sunColor: 0x8fa8ff, roomLight: 30, shadow: 0.7, glow: 0.9, exposure: 1.05, env: 0.07, coveLight: 3 }
+const DARK: Palette  = { wall: 0xd6d2cb, wallTop: 0x3a3f48, blind: 0x334155, glass: 0x38bdf8, device: 0x9ca3af, hemi: 0.12, sun: 0.55, sunColor: 0x9db4e8, roomLight: 17, shadow: 0.7, glow: 0.6, exposure: 0.8, env: 0.1, coveLight: 2 }
 
 export const WARM_WHITE = 0xffd699
 
@@ -106,9 +107,9 @@ export function stillBounds(): Rect {
   return { x, y, w: Math.max(...us) - x, h: Math.max(...vs) - y }
 }
 
-/** Whether a plan point falls inside a room (rooms are close to rectangles, so their bounds are enough) */
-function insideAnyRoom(p: Pt): boolean {
-  return rooms.some((r) => {
+/** Room a plan point falls in (rooms are close to rectangles, so their bounds are enough) */
+function roomAt(p: Pt) {
+  return rooms.find((r) => {
     const xs = r.points.map((q) => q[0]), ys = r.points.map((q) => q[1])
     return p[0] > Math.min(...xs) && p[0] < Math.max(...xs) && p[1] > Math.min(...ys) && p[1] < Math.max(...ys)
   })
@@ -117,6 +118,7 @@ function insideAnyRoom(p: Pt): boolean {
 /** Default height of a device's object above the floor */
 export function deviceHeight(d: Device): number {
   if (d.h !== undefined) return d.h
+  if (d.standing) return 0
   switch (d.kind) {
     case 'light':   return WALL_HEIGHT + 0.25
     case 'strip':   return WALL_HEIGHT
@@ -130,18 +132,18 @@ export function deviceHeight(d: Device): number {
   }
 }
 
-function deviceGeometry({ kind, length }: Device): THREE.BufferGeometry | null {
+function deviceGeometry({ kind, length, standing }: Device): THREE.BufferGeometry | null {
   switch (kind) {
-    case 'light':     return new THREE.CylinderGeometry(0.2, 0.2, 0.11, 32)   // drum shade of a pendant lamp
+    case 'light':     return new THREE.CylinderGeometry(0.17, 0.2, 0.15, 40)   // drum shade of a pendant lamp
     case 'strip':     return new THREE.BoxGeometry(length ?? 0.9, 0.04, 0.06)
-    case 'climate':   return new THREE.BoxGeometry(0.85, 0.28, 0.2)
-    case 'projector': return new THREE.BoxGeometry(0.55, 0.14, 0.32)
+    case 'climate':   return standing ? new RoundedBoxGeometry(0.36, 0.6, 0.24, 4, 0.04) : new RoundedBoxGeometry(0.85, 0.28, 0.2, 4, 0.05)
+    case 'projector': return new RoundedBoxGeometry(0.4, 0.13, 0.3, 4, 0.03)
     case 'speaker':   return new THREE.CylinderGeometry(0.07, 0.07, 0.1, 20)
     case 'heater':    return new THREE.CylinderGeometry(0.2, 0.2, 0.75, 24)
-    case 'washer':    return new THREE.BoxGeometry(0.6, 0.66, 0.6)   // fits under the worktop
-    case 'plug':      return new THREE.BoxGeometry(0.12, 0.12, 0.12)
+    case 'washer':    return new RoundedBoxGeometry(0.6, 0.66, 0.58, 3, 0.02)   // fits under the worktop
+    case 'plug':      return new RoundedBoxGeometry(0.1, 0.1, 0.06, 3, 0.012)
     case 'sensor':
-    case 'motion':    return new THREE.BoxGeometry(0.08, 0.08, 0.08)
+    case 'motion':    return new RoundedBoxGeometry(0.07, 0.07, 0.025, 3, 0.01)
     case 'leak':      return new THREE.CylinderGeometry(0.06, 0.06, 0.03, 16)
     case 'vacuum':    return new THREE.CylinderGeometry(0.175, 0.175, 0.1, 28)
     case 'cover':     return null   // drawn as the blind of its window
@@ -150,6 +152,9 @@ function deviceGeometry({ kind, length }: Device): THREE.BufferGeometry | null {
 
 /** Objects that stand on the floor are placed by their base, the rest by their centre */
 const ON_FLOOR = new Set<DeviceKind>(['heater', 'washer', 'plug', 'leak', 'vacuum'])
+/** Small devices stuck on the closest wall, unless their height is given (then they lie on whatever is there) */
+const ON_WALL = new Set<DeviceKind>(['sensor', 'motion'])
+const WALL_REACH = 0.7
 
 interface Blind { mesh: THREE.Mesh; cover: string; openH: number; top: number }
 interface Curtain { panels: THREE.Mesh[]; cover: string }
@@ -190,6 +195,8 @@ export class FloorplanScene {
   private hiddenStrips = new Map<string, { edges: 'out' | 'in'; strips: THREE.Mesh[] }>()
   private ceilingLamps = new Map<string, THREE.Mesh[]>()
   private ground: THREE.Mesh
+  private floorShade!: THREE.Mesh
+  private furnitureGroups: THREE.Group[] = []
   private floorMaps: Promise<unknown>[] = []
   // Light scallops the cove bulbs throw on the wall beside them, per device
   private washTexture = createWallWashTexture()
@@ -198,6 +205,10 @@ export class FloorplanScene {
   private glowTexture = createGlowTexture()
   private glows = new Map<string, THREE.SpriteMaterial>()
   private glowOwner = new Map<THREE.Sprite, string>()
+  private outlineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false })
+  private darkMat = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.5 })
+  private lensMat = new THREE.MeshStandardMaterial({ color: 0x10141c, roughness: 0.08 })
+  private metalMat = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, metalness: 0.9, roughness: 0.3 })
   private cordMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 })
   private deviceMeshes = new Map<string, { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; kind: DeviceKind }>()
   private robot: THREE.Mesh | null = null
@@ -216,8 +227,8 @@ export class FloorplanScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.toneMapping = THREE.NeutralToneMapping   // keeps the material colours; bright walls roll off instead of clipping
     this.renderer.domElement.style.display = 'block'
 
     // Image-based ambient light: soft reflections instead of a flat fill
@@ -242,6 +253,7 @@ export class FloorplanScene {
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.bias = -0.0004
     this.sun.shadow.normalBias = 0.03
+    this.sun.shadow.radius = 2.5
     const sc = this.sun.shadow.camera
     sc.left = sc.bottom = -9
     sc.right = sc.top = 9
@@ -261,6 +273,7 @@ export class FloorplanScene {
     this.buildFloors()
     this.buildWalls()
     this.buildFurniture()
+    this.buildFloorShade()
     this.buildDevices()
     this.buildCoves()
     this.dock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.45, 0.2), new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.6 }))
@@ -321,6 +334,7 @@ export class FloorplanScene {
       light.position.copy(toWorld(centroid(room.points), 2))
       light.shadow.mapSize.set(512, 512)
       light.shadow.bias = -0.002
+      light.shadow.radius = 4
       light.shadow.camera.near = 0.2
       light.shadow.camera.far = 9
       this.scene.add(light)
@@ -344,21 +358,24 @@ export class FloorplanScene {
   }
 
   private buildWalls() {
-    for (const wall of walls) {
-      const t = wall.t ?? WALL_THICKNESS
-      const h = wall.h ?? WALL_HEIGHT
+    for (const [i, wall] of walls.entries()) {
+      // Where walls meet, faces in the very same plane flicker (and render black in Cycles):
+      // each wall is a hair thinner and lower than the previous one
+      const t = (wall.t ?? WALL_THICKNESS) - i * 0.0004
+      const h = (wall.h ?? WALL_HEIGHT) - i * 0.0004
       const len = wallLength(wall)
       for (const piece of splitWall(wall)) {
         const a = pointAlong(wall, piece.start), b = pointAlong(wall, piece.end)
         if (piece.kind === 'door') {
-          this.addCasing(a, b, t, h)
+          if (!piece.bare) this.addCasing(a, b, t, h)
           continue
         }
         this.addSkirting(a, b, t)
         if (piece.kind === 'solid') {
           // Overshoot the wall's own ends by half a thickness so corners close
-          const start = piece.start === 0 ? -t / 2 : piece.start
-          const end = piece.end === len ? len + t / 2 : piece.end
+          const reach = Math.min(t, WALL_THICKNESS) / 2 - 0.002
+          const start = piece.start === 0 ? -reach : piece.start
+          const end = piece.end === len ? len + reach : piece.end
           this.addBox(pointAlong(wall, start), pointAlong(wall, end), t, 0, h, this.wallMat)
           continue
         }
@@ -392,9 +409,10 @@ export class FloorplanScene {
     const depth = 0.015
     for (const side of [-1, 1]) {
       const probe = t / 2 + 0.12
-      if (!insideAnyRoom([mid[0] + n[0] * probe * side, mid[1] + n[1] * probe * side])) continue
+      const room = roomAt([mid[0] + n[0] * probe * side, mid[1] + n[1] * probe * side])
+      if (!room) continue
       const off = (t / 2 + depth / 2) * side
-      this.addBox([a[0] + n[0] * off, a[1] + n[1] * off], [b[0] + n[0] * off, b[1] + n[1] * off], depth, 0, 0.08, this.frameMat)
+      this.addBox([a[0] + n[0] * off, a[1] + n[1] * off], [b[0] + n[0] * off, b[1] + n[1] * off], depth, 0, 0.08, room.floor === 'dark' ? this.darkMat : this.frameMat)   // tiled like the floor
     }
   }
 
@@ -438,10 +456,10 @@ export class FloorplanScene {
     this.addBox(ends[0], ends[1], 0.025, h - 0.02, h + 0.005, this.frameMat)
 
     const panels = ends.map((end, i) => {
-      const geo = new THREE.PlaneGeometry(half, drop, 40, 1)
+      const geo = new THREE.PlaneGeometry(half, drop, 72, 1)
       geo.translate(half / 2, drop / 2 + 0.03, 0)   // hangs from its outer edge
       const pos = geo.attributes.position
-      for (let v = 0; v < pos.count; v++) pos.setZ(v, Math.sin((pos.getX(v) / half) * Math.PI * 11) * 0.035)
+      for (let v = 0; v < pos.count; v++) pos.setZ(v, Math.sin((pos.getX(v) / half) * Math.PI * 12) * 0.022)
       geo.computeVertexNormals()
       const uv = geo.attributes.uv
       for (let v = 0; v < uv.count; v++) uv.setXY(v, uv.getX(v) * half, uv.getY(v) * drop)
@@ -464,13 +482,32 @@ export class FloorplanScene {
       group.position.copy(toWorld(f.pos))
       group.rotation.y = FACING_ANGLE[f.facing]
       this.scene.add(group)
+      if (f.kind !== 'rug') this.furnitureGroups.push(group)
     }
+  }
+
+  /** Soft darkening of the floor along walls and under furniture (the browser scene has no ambient occlusion) */
+  private buildFloorShade() {
+    const box = new THREE.Box3()
+    const footprints = this.furnitureGroups.map((g) => {
+      box.setFromObject(g)
+      // World → plan (inverse of toWorld)
+      return { from: [CX - box.max.z, box.min.x + CY] as Pt, to: [CX - box.min.z, box.max.x + CY] as Pt }
+    })
+    const lines = walls.flatMap((w) => splitWall(w).filter((p) => p.kind !== 'door')
+      .map((p) => ({ from: pointAlong(w, p.start), to: pointAlong(w, p.end), t: w.t ?? WALL_THICKNESS })))
+    const mat = new THREE.MeshBasicMaterial({ map: createFloorShadeTexture(rooms.map((r) => r.points), lines, footprints), transparent: true, depthWrite: false, opacity: 0.6 })
+    this.floorShade = new THREE.Mesh(new THREE.PlaneGeometry(HALF_LONG * 2, HALF_SHORT * 2), mat)
+    this.floorShade.rotation.x = -Math.PI / 2
+    this.floorShade.position.y = 0.004
+    this.scene.add(this.floorShade)
   }
 
   private buildDevices() {
     for (const d of devices) {
       // Drawn by buildCoves instead
       if (coves.some((c) => c.deviceId === d.id)) continue
+      if (d.hidden) continue
       if (d.ceiling) {
         this.buildCeilingLamps(d, d.ceiling)
         continue
@@ -480,25 +517,69 @@ export class FloorplanScene {
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
       const mesh = new THREE.Mesh(geo, mat)
       geo.computeBoundingBox()
-      const half = ON_FLOOR.has(d.kind) ? (geo.boundingBox!.max.y - geo.boundingBox!.min.y) / 2 : 0
+      const half = ON_FLOOR.has(d.kind) || d.standing ? (geo.boundingBox!.max.y - geo.boundingBox!.min.y) / 2 : 0
       mesh.position.copy(toWorld(d.pos, deviceHeight(d) + half))
       if (d.facing) mesh.rotation.y = FACING_ANGLE[d.facing]
+      if (ON_WALL.has(d.kind)) {
+        const face = d.h === undefined ? nearestWallFace(walls, d.pos, WALL_REACH, WALL_THICKNESS) : null
+        if (face) {
+          mesh.position.copy(toWorld([face.pos[0] + face.out[0] * 0.0125, face.pos[1] + face.out[1] * 0.0125], deviceHeight(d)))
+          mesh.rotation.y = Math.atan2(face.out[1], -face.out[0])   // front (+z) out of the wall
+        } else mesh.rotation.x = -Math.PI / 2   // lying flat
+      }
+      this.addDeviceDetail(mesh, d)
       mesh.castShadow = d.kind !== 'light' && d.kind !== 'strip'
       this.scene.add(mesh)
       if (d.kind === 'light') {
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.45, 6), this.cordMat)
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.4, 8), this.cordMat)
         cord.position.y = 0.28
         mesh.add(cord)
       }
-      if (d.kind === 'light' || d.kind === 'strip') this.addGlow(d.id, mesh.position, d.kind === 'light' ? 1.3 : 0.9)
+      if (d.kind === 'light' || d.kind === 'strip') this.addGlow(d.id, mesh.position, d.kind === 'light' ? 1.0 : 0.7)
       this.deviceMeshes.set(d.id, { mesh, mat, kind: d.kind })
       if (d.kind === 'vacuum') this.robot = mesh
     }
   }
 
+  /** Parts that make a device recognisable; they keep their own colour when it is active */
+  private addDeviceDetail(mesh: THREE.Mesh, { kind, standing }: Device) {
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+      const part = new THREE.Mesh(geo, mat)
+      part.position.set(x, y, z)
+      part.castShadow = part.receiveShadow = true
+      mesh.add(part)
+    }
+    const disc = (r: number, depth: number) => new THREE.CylinderGeometry(r, r, depth, 32).rotateX(Math.PI / 2)
+    const { darkMat: dark, lensMat: lens } = this
+    if (kind === 'climate' && standing) {
+      for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(0.26, 0.008, 0.004), dark, 0, 0.2 - i * 0.022, 0.12)
+      add(new THREE.BoxGeometry(0.16, 0.004, 0.06), dark, 0, 0.3, 0)
+    } else if (kind === 'climate') {
+      add(new THREE.BoxGeometry(0.74, 0.03, 0.012), dark, 0, -0.105, 0.09)
+      add(new THREE.BoxGeometry(0.76, 0.004, 0.004), dark, 0, -0.06, 0.1)
+      for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.72, 0.003, 0.012), dark, 0, 0.14, -0.05 + i * 0.03)
+    } else if (kind === 'projector') {
+      add(disc(0.045, 0.03), dark, 0.09, 0, 0.15)
+      add(disc(0.032, 0.034), lens, 0.09, 0, 0.152)
+      // Shelf it stands on
+      add(new THREE.BoxGeometry(0.55, 0.025, 0.34), this.frameMat, 0, -0.078, -0.01)
+    } else if (kind === 'washer') {
+      add(new THREE.TorusGeometry(0.19, 0.022, 10, 40), this.metalMat, 0, -0.04, 0.29)
+      add(disc(0.175, 0.012), lens, 0, -0.04, 0.29)
+      add(new THREE.BoxGeometry(0.2, 0.05, 0.006), dark, 0.13, 0.26, 0.29)
+      add(disc(0.03, 0.02), this.metalMat, -0.06, 0.26, 0.29)
+    } else if (kind === 'vacuum') {
+      add(new THREE.CylinderGeometry(0.045, 0.05, 0.025, 24), dark, 0, 0.06, -0.03)
+    } else if (kind === 'plug') {
+      add(disc(0.034, 0.004), dark, 0, 0, 0.03)
+    } else if (kind === 'heater') {
+      add(new THREE.CylinderGeometry(0.17, 0.2, 0.03, 32), this.metalMat, 0, 0.39, 0)
+    }
+  }
+
   /** Flush ceiling lamps, drawn just above the cut of the walls; one device may switch several */
   private buildCeilingLamps(d: Device, { shape, size, at = [d.pos] }: NonNullable<Device['ceiling']>) {
-    const geo = shape === 'round' ? new THREE.CylinderGeometry(size / 2, size / 2, 0.04, 28) : new THREE.BoxGeometry(size, 0.04, size)
+    const geo = shape === 'round' ? new THREE.CylinderGeometry(size / 2, size / 2, 0.022, 32) : new RoundedBoxGeometry(size, 0.022, size, 2, 0.008)
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
     const lamps = at.map((p) => {
       const mesh = new THREE.Mesh(geo, mat)
@@ -526,9 +607,15 @@ export class FloorplanScene {
     this.scene.add(sprite)
   }
 
+  /** Faint outline, so an almost invisible ceiling is still understood as one */
+  private outlined(mesh: THREE.Mesh): THREE.Mesh {
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), this.outlineMat))
+    return mesh
+  }
+
   /** Dropped perimeter ceiling: a see-through ring at the cut of the walls with two recessed bulbs per side */
   private buildCoves() {
-    const slabMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false })
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.08, depthWrite: false })
     const y0 = WALL_HEIGHT + 0.02, y1 = y0 + 0.06
     for (const cove of coves) {
       const device = devices.find((d) => d.id === cove.deviceId)
@@ -546,7 +633,7 @@ export class FloorplanScene {
         [[x0, ya + w / 2], [x1, ya + w / 2]], [[x0, yb - w / 2], [x1, yb - w / 2]],
         [[x0 + w / 2, ya + w], [x0 + w / 2, yb - w]], [[x1 - w / 2, ya + w], [x1 - w / 2, yb - w]],
       ]
-      for (const [a, b] of sides) this.coveSlabs.push(this.addBox(a, b, w, y0, y1, slabMat, false))
+      for (const [a, b] of sides) this.coveSlabs.push(this.outlined(this.addBox(a, b, w, y0, y1, slabMat, false)))
 
       // Each bulb with the direction of the wall its side of the ring runs along
       const bulbs: [Pt, Pt][] = [
@@ -556,7 +643,7 @@ export class FloorplanScene {
       const washMat = new THREE.MeshBasicMaterial({ map: this.washTexture, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide })
       const washMeshes: THREE.Mesh[] = []
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
-      const geo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 20)
+      const geo = new THREE.CylinderGeometry(0.05, 0.05, 0.025, 24)
       const lights: THREE.PointLight[] = []
       const bulbMeshes: THREE.Mesh[] = []
       for (const [p, out] of bulbs) {
@@ -588,7 +675,7 @@ export class FloorplanScene {
    */
   private buildHiddenStrip(device: Device, edgesTo: 'out' | 'in', [x0, ya]: Pt, [x1, yb]: Pt, y: number, slabMat: THREE.Material) {
     const my = (ya + yb) / 2, sign = edgesTo === 'out' ? 1 : -1
-    if (edgesTo === 'out') this.coveSlabs.push(this.addBox([x0, my], [x1, my], yb - ya, y, y + 0.04, slabMat, false))
+    if (edgesTo === 'out') this.coveSlabs.push(this.outlined(this.addBox([x0, my], [x1, my], yb - ya, y, y + 0.04, slabMat, false)))
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: 0x000000 })
     // Each edge with the direction it shines to
     const edges: [Pt, Pt, Pt][] = [
@@ -679,7 +766,7 @@ export class FloorplanScene {
     }
     for (const curtain of this.curtains) {
       // Gathered fabric never disappears completely
-      const drawn = Math.max(0.16, 1 - (s?.covers[curtain.cover] ?? 0.5))
+      const drawn = Math.max(0.24, 1 - (s?.covers[curtain.cover] ?? 0.5))
       for (const panel of curtain.panels) panel.scale.x = drawn
     }
     for (const [id, { mat, kind }] of this.deviceMeshes) {
@@ -699,6 +786,8 @@ export class FloorplanScene {
       mat.color.setHex(s?.colors[id] ?? WARM_WHITE)
       for (const mesh of meshes) mesh.visible = !!s?.active[id]
     }
+    // A hidden strip is only seen lit
+    for (const [id, { strips }] of this.hiddenStrips) for (const strip of strips) strip.visible = !!s?.active[id]
     for (const [id, lights] of this.coveLights) {
       const on = !!s?.active[id]
       for (const light of lights) {
@@ -778,13 +867,14 @@ export class FloorplanScene {
     this.applyPalette()
 
     const hide: THREE.Object3D[] = [
-      this.hemi, this.sun, this.ground, this.dock, ...this.roomLights.values(), ...[...this.coveLights.values()].flat(),
+      this.hemi, this.sun, this.ground, this.floorShade, this.dock, ...this.roomLights.values(), ...[...this.coveLights.values()].flat(),
       ...this.glowOwner.keys(), ...[...this.washes.values()].flatMap((w) => w.meshes), ...this.coveSlabs,
     ]
     if (this.robot) hide.push(this.robot)
     const wasVisible = hide.map((o) => o.visible)
     for (const o of hide) o.visible = false
 
+    for (const { strips } of this.hiddenStrips.values()) for (const strip of strips) strip.visible = true
     for (const [id, { mesh, kind }] of this.deviceMeshes) mesh.name = `${kind === 'light' || kind === 'strip' ? 'lamp' : 'device'}:${id}`
     for (const [id, bulbs] of this.coveBulbs) bulbs.forEach((b, i) => { b.name = `bulb:${id}:${i}` })
     for (const [id, { edges, strips }] of this.hiddenStrips) strips.forEach((s, i) => { s.name = `edge-${edges}:${id}:${i}` })
@@ -823,7 +913,7 @@ export class FloorplanScene {
     this.envTarget.dispose()
     for (const mat of this.glows.values()) mat.dispose()
     this.scene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return
+      if (!(obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments)) return
       obj.geometry.dispose()
       for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
         const sm = m as THREE.MeshStandardMaterial

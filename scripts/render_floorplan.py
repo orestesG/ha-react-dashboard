@@ -1,6 +1,6 @@
 """Renders the fixed view of the Plano 3D with Blender (Cycles).
 
-    blender --background --factory-startup --python scripts/render_floorplan.py -- <floorplan.glb> <outdir> [pass,pass…]
+    blender --background --factory-startup --python scripts/render_floorplan.py -- <floorplan.glb> <outdir> [pass,pass…|all] [scale%]
 
 The GLB comes from the dev dashboard (`await __floorplanScene.exportGLB()`): the same model the browser
 draws, with its camera (`StillCamera`) and named lamps. One image per pass:
@@ -8,7 +8,8 @@ draws, with its camera (`StillCamera`) and named lamps. One image per pass:
     day.webp / night.webp   the flat lit by the sun / by a faint moonlight, on a transparent background
     light-<device>.jpg      only what that lamp adds, on black: the dashboard tints it and adds it on top
 
-Passes can be limited with the last argument (e.g. `day,living-luz`).
+Passes can be limited with the third argument (e.g. `day,living-luz`). A scale below 100 is a quick preview:
+smaller and with fewer samples.
 """
 import math
 import os
@@ -20,13 +21,14 @@ from mathutils import Matrix, Vector
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 # Absolute: Blender doesn't resolve a relative render path against the working directory
 GLB, OUT = ARGS[0], os.path.abspath(ARGS[1])
-ONLY = set(ARGS[2].split(',')) if len(ARGS) > 2 else None
+ONLY = set(ARGS[2].split(',')) if len(ARGS) > 2 and ARGS[2] != 'all' else None
+SCALE = int(ARGS[3]) if len(ARGS) > 3 else 100
 os.makedirs(OUT, exist_ok=True)
 
 WIDTH, HEIGHT = 2400, 1500
-SAMPLES_BASE, SAMPLES_LIGHT = 192, 128
+SAMPLES_BASE, SAMPLES_LIGHT = (192, 128) if SCALE == 100 else (48, 48)
 # Lamp powers (W, Blender units), tuned against the exposure below
-ROOM_LAMP, STRIP_LAMP, COVE_BULB, ISLAND_EDGE = 110, 28, 30, 9
+ROOM_LAMP, STRIP_LAMP, COVE_BULB, ISLAND_EDGE = 62, 18, 36, 7
 EXPOSURE = 0.0
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -36,10 +38,11 @@ scene.camera = next(o for o in scene.objects if o.type == 'CAMERA')
 
 r = scene.render
 r.engine = 'CYCLES'
-r.resolution_x, r.resolution_y, r.resolution_percentage = WIDTH, HEIGHT, 100
+r.resolution_x, r.resolution_y, r.resolution_percentage = WIDTH, HEIGHT, SCALE
 c = scene.cycles
 c.use_denoising = True
-c.max_bounces = 6
+c.max_bounces = 8
+c.caustics_reflective = c.caustics_refractive = False
 c.sample_clamp_indirect = 8
 prefs = bpy.context.preferences.addons['cycles'].preferences
 for kind in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'):
@@ -194,6 +197,12 @@ for device, (side, strips) in hidden.items():
     # The strips are only seen lit: off, nothing hangs over the room
     lamps[device] = {'lights': [edge_light(o, centre, side) for o in strips], 'meshes': strips, 'hidden': True}
 
+for entry in lamps.values():
+    for light in entry['lights']:
+        light.visible_glossy = False   # the fixtures reflect on the floor, not these bare sources
+    for obj in entry['meshes']:
+        obj.visible_shadow = False     # they hang from a ceiling that is not drawn: their shadow has no explanation
+
 all_lights = [light for entry in lamps.values() for light in entry['lights']]
 
 
@@ -230,13 +239,23 @@ def base(name, sky, sky_strength, sun_strength, sun_color, sun_angle):
     render(name, 'WEBP', SAMPLES_BASE, True)
 
 
-base('day', (0.78, 0.87, 1.0), 0.9, 3.2, (1.0, 0.93, 0.82), 3)
-base('night', (0.10, 0.16, 0.40), 0.35, 0.3, (0.55, 0.66, 1.0), 6)
+base('day', (0.80, 0.88, 1.0), 0.85, 4.2, (1.0, 0.90, 0.76), 2)
+base('night', (0.17, 0.22, 0.36), 0.32, 0.4, (0.66, 0.75, 1.0), 6)
 
 # ── One pass per lamp: black world, nothing else lit ──────────────────────────
 background.inputs['Strength'].default_value = 0
 sun.hide_render = True
 ground.hide_render = True
+# Whatever glows on its own (the desk's light strips) is already in the base image: here it would be added once per lit lamp
+lamp_materials = {slot.material for entry in lamps.values() for obj in entry['meshes'] for slot in obj.material_slots}
+for mat in bpy.data.materials:
+    if mat in lamp_materials or not mat.node_tree:
+        continue
+    for node in mat.node_tree.nodes:
+        if node.type == 'BSDF_PRINCIPLED':
+            for link in list(node.inputs['Emission Strength'].links) + list(node.inputs['Emission Color'].links):
+                mat.node_tree.links.remove(link)
+            node.inputs['Emission Strength'].default_value = 0
 for device, entry in sorted(lamps.items()):
     if ONLY and device not in ONLY:
         continue
@@ -246,7 +265,7 @@ for device, entry in sorted(lamps.items()):
         set_glow(other['meshes'], 0)
         for obj in other['meshes']:
             obj.hide_render = other.get('hidden', False) and other is not entry
-    set_glow(entry['meshes'], 2.5 if entry.get('hidden') else 6)
+    set_glow(entry['meshes'], 2.5 if entry.get('hidden') else 4)
     render('light-' + device, 'JPEG', SAMPLES_LIGHT, False)
 
 print('ok', sorted(os.listdir(OUT)))
