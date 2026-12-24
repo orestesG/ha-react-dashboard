@@ -15,6 +15,7 @@ import { CuartoPrincipal } from "./areas/CuartoPrincipal";
 import { Bano } from "./areas/Bano";
 import { EntradaPasillo } from "./areas/EntradaPasillo";
 import { Balcon } from "./areas/Balcon";
+import { Lavadero } from "./areas/Lavadero";
 import { WeatherWidget } from "./components/widgets/WeatherWidget";
 import { EnergyChart } from "./components/widgets/EnergyChart";
 import { BatteryWidget } from "./components/widgets/BatteryWidget";
@@ -297,6 +298,7 @@ function App({ panelMode = false, showMenuButton = false }: AppProps) {
             {items.includes('bano')           && <div key="bano"><GridItem id="bano" editMode={editMode} {...fitProps("bano")}><Bano /></GridItem></div>}
             {items.includes('pasillo')        && <div key="pasillo"><GridItem id="pasillo" editMode={editMode} {...fitProps("pasillo")}><EntradaPasillo /></GridItem></div>}
             {items.includes('balcon')         && <div key="balcon"><GridItem id="balcon" editMode={editMode} {...fitProps("balcon")}><Balcon /></GridItem></div>}
+            {items.includes('lavadero')       && <div key="lavadero"><GridItem id="lavadero" editMode={editMode} {...fitProps("lavadero")}><Lavadero /></GridItem></div>}
             {items.includes('vacuum')         && <div key="vacuum"><GridItem id="vacuum" editMode={editMode} {...fitProps("vacuum")}><VacuumCard entityId={VACUUM_ENTITY} name="Robot" /></GridItem></div>}
             {items.includes('weather')        && <div key="weather"><GridItem id="weather" editMode={editMode} {...fitProps("weather")}><WeatherWidget /></GridItem></div>}
             {items.includes('energy')         && <div key="energy"><GridItem id="energy" editMode={editMode} {...fitProps("energy")}><EnergyChart /></GridItem></div>}
