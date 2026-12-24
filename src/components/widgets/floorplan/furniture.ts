@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { WALL_HEIGHT } from '../../../floorplan.config'
 import type { Furniture } from '../../../lib/floorplan'
-import { boxUVsInMetres, createSurfaceNormal, createSurfaceTexture, type SurfaceKind } from './textures'
+import { boxUVsInMetres, createSurfaceNormal, createSurfaceTexture, createWallTileTexture, type SurfaceKind } from './textures'
 
 type Mat = THREE.MeshStandardMaterial
 
@@ -133,6 +133,12 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
   const blackGlass = mat(0x0c0c0e, 0.08)
   const redWood = mat(0x70402b, 0.45, 'wood', 0.6)
   const granite = mat(0x161618, 0.12, 'stone', 0.05)
+  const espresso = mat(0x46302a, 0.45, 'wood', 0.6)
+  const pinkTowel = mat(0xdcae9f, 1, 'fabric', 2)
+  const greyPile = mat(0x54565c, 1, 'pile', 2.5)
+  const toothpaste = mat(0xc23a34, 0.5)
+  const lightTiles = new THREE.MeshStandardMaterial({ map: createWallTileTexture(false, anisotropy), roughness: 0.3 })
+  const darkTiles = new THREE.MeshStandardMaterial({ map: createWallTileTexture(true, anisotropy), roughness: 0.3 })
   const greyLacquer = mat(0xc6c7c8, 0.4)
   const brass = new THREE.MeshStandardMaterial({ color: 0xd2ad6b, metalness: 0.6, roughness: 0.4 })
   const lightLine = mat(0xf4f8fa, 0.5)
@@ -143,7 +149,7 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
   const leaf = new THREE.MeshStandardMaterial({ color: 0x4f7a45, roughness: 0.6, side: THREE.DoubleSide })
   const showerGlass = new THREE.MeshStandardMaterial({ color: 0xcfe8ee, transparent: true, opacity: 0.22, roughness: 0.05 })
   showerGlass.name = 'glass'   // the Blender render swaps it for real glass
-  const SOFT_MATS = new Set<Mat>([white, linen, fabric, sofaFabric, cushion, accent])
+  const SOFT_MATS = new Set<Mat>([white, linen, fabric, sofaFabric, cushion, accent, pinkTowel])
 
   /** Box of size w×h×d centred on (x, z) with its base at height y; edges rounded according to the material */
   const box = (g: THREE.Group, m: Mat, w: number, h: number, d: number, x = 0, y = 0, z = 0) => {
@@ -213,7 +219,7 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
     }
   }
 
-  const builders: Record<Furniture['kind'], (g: THREE.Group, w: number, d: number, fixtures: NonNullable<Furniture['fixtures']>, wood: boolean) => void> = {
+  const builders: Record<Furniture['kind'], (g: THREE.Group, w: number, d: number, fixtures: NonNullable<Furniture['fixtures']>, wood: boolean, dark: boolean) => void> = {
     // Head at the back (-z), foot at the front
     bed: (g, w, d) => {
       box(g, darkWood, w, 0.28, d)
@@ -463,16 +469,19 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
       put(g, seam, new THREE.CylinderGeometry(1, 1, 0.004, 32).scale(w * 0.37, 1, d * 0.34), 0, 0.381, 0.04)
       put(g, ceramic, new THREE.CylinderGeometry(1, 1, 0.004, 32).scale(w * 0.33, 1, d * 0.31), 0, 0.383, 0.04)
       rod(g, steel, 0.015, 0.006, 0, 0.383, 0.04)
-      rod(g, steel, 0.014, 0.09, 0, 0.38, -d / 2 + 0.09)
-      beam(g, steel, [0, 0.46, -d / 2 + 0.09], [0, 0.44, -d / 2 + 0.18], 0.018)
+      // Three chrome taps on the back
+      for (const x of [-0.09, 0, 0.09]) {
+        rod(g, steel, 0.016, 0.05, x, 0.38, -d / 2 + 0.07)
+        rod(g, steel, 0.02, 0.012, x, 0.43, -d / 2 + 0.07)
+      }
     },
     // Floor to ceiling, so it is cut at the same height as the walls
-    closet: (g, w, d) => {
+    closet: (g, w, d, _fixtures, wooden) => {
       const h = WALL_HEIGHT - 0.012
-      box(g, lacquer, w, h, d)
-      box(g, seam, w - 0.03, 0.004, d - 0.03, 0, h - 0.001)
+      box(g, wooden ? espresso : lacquer, w, h, d)
+      box(g, wooden ? espresso : seam, w - 0.03, 0.004, d - 0.03, 0, h - 0.001)
       box(g, shadowGap, w - 0.02, 0.006, 0.004, 0, 0.07, d / 2)
-      box(g, steel, 0.012, 0.22, 0.02, w / 2 - 0.05, 0.75, d / 2 + 0.01)
+      box(g, steel, 0.014, 0.4, 0.025, w / 2 - 0.05, 0.62, d / 2 + 0.012)
     },
     // Front of a closet built into a wall: sliding doors up to the ceiling
     closetDoors: (g, w, d) => {
@@ -486,25 +495,90 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
     },
     // Washbasin on a wooden cabinet
     vanity: (g, w, d) => {
-      box(g, walnut, w, 0.5, d - 0.02, 0, 0.18, -0.01)
+      // Hung wooden cabinet with two drawers
+      const top = 0.68
+      box(g, espresso, w, 0.5, d - 0.02, 0, top - 0.5, -0.01)
       box(g, shadowGap, w - 0.02, 0.006, 0.004, 0, 0.43, d / 2 - 0.02)
-      box(g, ceramic, w + 0.01, 0.05, d, 0, 0.68)
-      put(g, seam, new THREE.CylinderGeometry(1, 1, 0.004, 32).scale(w * 0.34, 1, d * 0.33), 0, 0.731, 0.03)
-      put(g, ceramic, new THREE.CylinderGeometry(1, 1, 0.004, 32).scale(w * 0.32, 1, d * 0.305), 0, 0.733, 0.03)
-      rod(g, steel, 0.016, 0.006, 0, 0.735, 0.03)
-      rod(g, steel, 0.013, 0.13, 0, 0.73, -d / 2 + 0.05)
-      beam(g, steel, [0, 0.85, -d / 2 + 0.05], [0, 0.84, -d / 2 + 0.17], 0.02)
+      for (const y of [0.3, 0.55]) box(g, steel, 0.16, 0.012, 0.025, 0, y, d / 2 - 0.01)
+      // Square ceramic basin on top, towards -x; its tap stands on the back rim
+      const bw = Math.min(0.5, w), bx = -w / 2 + bw / 2, bh = 0.13, rim = 0.03, back = 0.11
+      const bowlD = d - back - rim, bowlZ = (back - rim) / 2
+      box(g, ceramic, bw, 0.05, d, bx, top)
+      for (const sx of [-1, 1]) box(g, ceramic, rim, bh, d, bx + sx * (bw - rim) / 2, top)
+      box(g, ceramic, bw, bh, rim, bx, top, (d - rim) / 2)
+      box(g, ceramic, bw, bh, back, bx, top, (back - d) / 2)
+      rod(g, steel, 0.024, 0.006, bx, top + 0.05, bowlZ + bowlD * 0.1)
+      rod(g, steel, 0.02, 0.1, bx, top + bh, -d / 2 + 0.055)
+      beam(g, steel, [bx, top + bh + 0.06, -d / 2 + 0.055], [bx, top + bh + 0.045, -d / 2 + 0.17], 0.022)
+      beam(g, steel, [bx, top + bh + 0.105, -d / 2 + 0.05], [bx, top + bh + 0.12, -d / 2 + 0.12], 0.016)
+      // Basket with toiletries beside it
+      const free = w - bw
+      if (free > 0.15) {
+        const x = w / 2 - free / 2
+        box(g, dark, free - 0.05, 0.1, 0.24, x, top, 0.02)
+        rod(g, ceramic, 0.022, 0.15, x - 0.03, top + 0.04, -0.02)
+        rod(g, lightLine, 0.026, 0.13, x + 0.035, top + 0.04, 0.07)
+        box(g, toothpaste, 0.035, 0.12, 0.03, x + 0.03, top + 0.06, -0.05)
+      }
+      // Mirror, hung lower than in reality to stay under the cut of the walls
+      box(g, shadowGap, w, 0.27, 0.012, 0, 0.96, -d / 2 + 0.03)
+      box(g, mirrorGlass, w - 0.01, 0.26, 0.006, 0, 0.965, -d / 2 + 0.038)
     },
     // Tray with a glass screen at the front
+    // Walk-in shower, level with the floor. As seen from the front: the glass door hangs from -x (ajar, opening inwards),
+    // a fixed pane closes the +x side, where the shower head is; the shelf is on the back wall
     shower: (g, w, d) => {
-      box(g, ceramic, w, 0.06, d)
-      box(g, seam, w - 0.1, 0.003, d - 0.1, 0, 0.059)
-      box(g, ceramic, w - 0.12, 0.003, d - 0.12, 0, 0.061)
-      rod(g, steel, 0.04, 0.004, 0, 0.063, 0)
-      box(g, showerGlass, w, 1.1, 0.008, 0, 0.06, d / 2 - 0.02)
-      box(g, steel, w, 0.02, 0.02, 0, 1.16, d / 2 - 0.02)
-      rod(g, steel, 0.012, 1.1, -w / 2 + 0.06, 0.1, -d / 2 + 0.06)
+      const glassH = 1.14, front = d / 2 - 0.01, pane = w * 0.45, door = w - pane - 0.01
+      box(g, showerGlass, pane, glassH, 0.008, w / 2 - pane / 2, 0.01, front)
+      box(g, steel, 0.018, glassH, 0.022, w / 2 - pane, 0.01, front)
+      box(g, steel, 0.012, glassH, 0.02, w / 2 - 0.006, 0.01, front)
+      const leaf = new THREE.Group()
+      leaf.position.set(-w / 2 + 0.01, 0, front)
+      leaf.rotation.y = 1.15
+      box(leaf, showerGlass, door, glassH, 0.008, door / 2, 0.012)
+      for (const y of [0.14, 0.95]) box(leaf, steel, 0.06, 0.07, 0.024, 0.03, y)
+      rod(leaf, steel, 0.012, 0.05, door - 0.05, 0.6, 0)
+      g.add(leaf)
+      // Drain
+      box(g, seam, 0.11, 0.004, 0.11, 0.05, 0.006, 0)
+      box(g, steel, 0.09, 0.004, 0.09, 0.05, 0.008, 0)
+      // Shelf with bottles
+      const sx = -w * 0.12, sz = -d / 2 + 0.085
+      for (const y of [0.72, 0.98]) {
+        box(g, showerGlass, 0.36, 0.008, 0.12, sx, y, sz)
+        box(g, steel, 0.38, 0.012, 0.01, sx, y, sz + 0.065)
+      }
+      for (const x of [-0.18, 0.18]) box(g, steel, 0.012, 0.34, 0.012, sx + x, 0.7, sz + 0.06)
+      for (const x of [-0.11, 0, 0.11]) {
+        rod(g, dark, 0.032, 0.14, sx + x, 0.99, sz)
+        rod(g, dark, 0.008, 0.04, sx + x, 1.13, sz)
+        box(g, dark, 0.02, 0.01, 0.045, sx + x, 1.165, sz + 0.012)
+      }
+      rod(g, dark, 0.028, 0.13, sx - 0.03, 0.73, sz)
+      rod(g, lacquer, 0.028, 0.15, sx + 0.09, 0.73, sz)
+      // Mixer, hose and head on the +x wall
+      const wx = w / 2
+      box(g, steel, 0.05, 0.045, 0.2, wx - 0.045, 0.55, 0)
+      rod(g, steel, 0.008, 0.5, wx - 0.05, 0.6, 0.02)
+      beam(g, steel, [wx - 0.03, 1.04, 0], [wx - 0.15, 1.16, 0], 0.018)
+      const head = put(g, steel, new THREE.CylinderGeometry(0.035, 0.05, 0.035, 24), wx - 0.17, 1.165, 0)
+      head.rotation.z = -0.6
     },
+    // Tiles over a stretch of wall
+    wallTiles: (g, w, d, _fixtures, _wood, dark) => {
+      const h = WALL_HEIGHT - 0.003
+      const geo = new THREE.BoxGeometry(w, h, d)
+      boxUVsInMetres(geo, w, h, d)
+      put(g, dark ? darkTiles : lightTiles, geo, 0, h / 2, 0)
+    },
+    // Two towels on a rail
+    towel: (g, w, d) => {
+      box(g, steel, w + 0.06, 0.014, 0.014, 0, 1.19, 0)
+      for (const x of [-1, 1]) box(g, steel, 0.014, 0.014, d / 2, x * (w / 2 + 0.02), 1.19, -d / 4)
+      box(g, pinkTowel, w * 0.62, 0.52, 0.05, -w * 0.19, 0.69, 0.01)
+      box(g, pinkTowel, w * 0.5, 0.4, 0.055, w * 0.24, 0.81, 0.015)
+    },
+    bathMat: (g, w, d) => box(g, greyPile, w, 0.016, d),
     // Potted plant: arched leaves around the stem
     plant: (g, w) => {
       const r = w / 2, h = w * 0.8
@@ -531,13 +605,13 @@ export function createFurnitureBuilder(anisotropy: number): (f: Furniture) => TH
     bed: [1.6, 2], nightstand: [0.45, 0.4], table: [1.155, 0.895], chair: [0.52, 0.48],
     desk: [1.53, 0.77], officeChair: [0.48, 0.46], sofa: [2, 0.9], counter: [2, 0.6],
     worktop: [0.6, 0.6], rug: [2, 1.4], coffeeTable: [0.8, 0.8], mirror: [0.75, 0.03],
-    toilet: [0.36, 0.64], bidet: [0.36, 0.54], wallUnits: [3.1, 0.32], fridge: [0.8, 0.6], oven: [0.7, 0.6], bar: [0.6, 0.36], bin: [0.28, 0.28], tablet: [0.27, 0.015], closet: [0.3, 0.6], closetDoors: [1.6, 0.05], vanity: [0.6, 0.45], shower: [0.8, 0.8], plant: [0.45, 0.45],
+    toilet: [0.36, 0.64], bidet: [0.36, 0.54], wallUnits: [3.1, 0.32], fridge: [0.8, 0.6], oven: [0.7, 0.6], bar: [0.6, 0.36], bin: [0.28, 0.28], tablet: [0.27, 0.015], closet: [0.3, 0.6], closetDoors: [1.6, 0.05], vanity: [0.7, 0.45], shower: [1.1, 0.75], wallTiles: [1, 0.02], towel: [0.4, 0.08], bathMat: [0.65, 0.42], plant: [0.45, 0.45],
   }
 
   return (f) => {
     const piece = new THREE.Group()
     const [w, d] = f.size ?? DEFAULT_SIZE[f.kind]
-    builders[f.kind](piece, w, d, f.fixtures ?? [], !!f.wood)
+    builders[f.kind](piece, w, d, f.fixtures ?? [], !!f.wood, !!f.dark)
     const g = mergeByMaterial(piece)
     g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.material !== showerGlass; o.receiveShadow = true } })
     return g

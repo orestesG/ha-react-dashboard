@@ -307,6 +307,7 @@ export class FloorplanScene {
         const map = createFloorTexture(room.floor, anisotropy)
         // The same drawing as relief: joints sink a little and catch the light
         mat = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.5, roughness: room.floor === 'wood' ? 0.55 : 0.4 })
+        if (room.floor === 'tile') mat.color.setHex(0xccc3bf)   // warmer than the baked stone
         mats.set(room.floor, mat)
         // Baked PBR maps replace the drawn fallback once they arrive
         const floorMat = mat
