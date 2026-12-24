@@ -328,6 +328,36 @@ export function boxUVsInMetres(geo: THREE.BufferGeometry, w: number, h: number, 
   uv.needsUpdate = true
 }
 
+/** Glazed wall tiles of 33 × 15 cm in a straight grid, with faint streaks along them (UVs must be in metres) */
+export function createWallTileTexture(dark: boolean, anisotropy = 1): THREE.CanvasTexture {
+  const cols = 2, rows = 4
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = SIZE
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const rand = mulberry32(dark ? 4211 : 977)
+  const [hue, sat, light] = dark ? [24, 14, 44] : [32, 20, 76]
+  const w = SIZE / cols, h = SIZE / rows
+  ctx.fillStyle = dark ? '#a8977a' : '#9d9181'
+  ctx.fillRect(0, 0, SIZE, SIZE)
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const l = light + rand() * 3 - 1.5
+      ctx.fillStyle = `hsl(${hue}, ${sat}%, ${l}%)`
+      ctx.fillRect(i * w + 1, j * h + 1.5, w - 2, h - 3)
+      for (let k = 0; k < 26; k++) {
+        ctx.fillStyle = `hsla(${hue}, ${sat}%, ${l + (rand() - 0.5) * 14}%, 0.35)`
+        ctx.fillRect(i * w + 1, j * h + 2 + rand() * (h - 5), w - 2, 1)
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(1 / (cols * 0.33), 1 / (rows * 0.15))
+  texture.anisotropy = anisotropy
+  return texture
+}
+
 /** Soft radial falloff used as the halo of a lit lamp (tinted by the sprite material) */
 export function createGlowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')

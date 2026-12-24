@@ -159,14 +159,16 @@ export type Facing = 'x+' | 'x-' | 'y+' | 'y-'
 
 export interface Furniture {
   kind: 'bed' | 'nightstand' | 'table' | 'chair' | 'desk' | 'officeChair' | 'sofa' | 'counter' | 'worktop' | 'rug' | 'coffeeTable' | 'mirror'
-    | 'wallUnits' | 'fridge' | 'oven' | 'bar' | 'bin' | 'tablet' | 'toilet' | 'bidet' | 'closet' | 'closetDoors' | 'vanity' | 'shower' | 'plant'
+    | 'wallUnits' | 'fridge' | 'oven' | 'bar' | 'bin' | 'tablet' | 'toilet' | 'bidet' | 'closet' | 'closetDoors' | 'vanity' | 'shower' | 'wallTiles' | 'towel' | 'bathMat' | 'plant'
   /** Centre of the piece */
   pos: Pt
   /** Front: foot of the bed, user's side of the desk, seat of chairs and sofa, doors of the counter */
   facing: Facing
   /** [width, depth] when it is not the default size */
   size?: [number, number]
-  /** Wooden doors under a black granite top, for a `counter` (default: white doors, grey stone) */
+  /** `wallTiles` in the dark shade */
+  dark?: boolean
+  /** Wooden doors: under a black granite top for a `counter` (default: white doors, grey stone), dark wood for a `closet` */
   wood?: boolean
   /** Built into a `counter` or `worktop`: what and how far from its centre (m, towards its left as seen from the front) */
   fixtures?: { kind: 'sink' | 'hob'; at: number }[]
