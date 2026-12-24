@@ -19,6 +19,7 @@ import { LightTile } from "../controls/LightTile";
 import { CoverTile } from "../controls/CoverTile";
 import { ClimateCard } from "../controls/ClimateCard";
 import { MediaPlayerCard } from "../controls/MediaPlayerCard";
+import { WasherCard } from "../controls/WasherCard";
 
 const KIND_ICON: Record<DeviceKind, LucideIcon> = {
   light: Lightbulb, strip: Lightbulb, cover: Blinds, climate: AirVent, projector: Projector, speaker: Speaker,
@@ -176,6 +177,7 @@ function VacuumQuick({ entityId }: { entityId: string }) {
 }
 
 function DeviceControl({ device }: { device: Device }) {
+  if (device.kind === "washer") return <WasherCard entityId={device.entityId} name={device.name} />;
   const domain = device.entityId.split(".")[0];
   switch (domain) {
     case "light":        return <LightTile entityId={device.entityId} name={device.name} />;

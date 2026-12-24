@@ -87,7 +87,8 @@ src/
 │   ├── CuartoPrincipal.tsx
 │   ├── Bano.tsx
 │   ├── EntradaPasillo.tsx
-│   └── Balcon.tsx
+│   ├── Balcon.tsx
+│   └── Lavadero.tsx
 │
 ├── components/
 │   ├── ui/
@@ -102,6 +103,7 @@ src/
 │   │   ├── CoverTile.tsx       # Persiana/cortina: abrir/detener/cerrar + barra de posición
 │   │   ├── ClimateCard.tsx     # Clima: temp actual, temp objetivo (+/-0.5°), modos HVAC
 │   │   ├── MediaPlayerCard.tsx # Reproductor: play/pause/prev/next/power
+│   │   ├── WasherCard.tsx      # Lavarropas (LocalThings): programa, avance, iniciar/pausar/detener; en Lavadero y en el Plano 3D
 │   │   ├── VacuumCard.tsx      # Robot: estado/stats, tabs Mapa·Habitaciones·Consumibles, limpieza multi-habitación con overrides
 │   │   ├── VacuumScheduleModal.tsx # Horarios (días, hora, solo aspirado, succión/pasadas) + pausar/reanudar la automatización
 │   │   └── vacuum/             # ChipGroup, SwitchTrack, RoomSettingsList (selects room_N_*), ConsumablesPanel, RunOptionsModal
@@ -145,6 +147,7 @@ Colores de acento fijos en Tailwind: `accent-blue`, `accent-green`, `accent-yell
   - Al redimensionar en edit mode, el alto soltado pasa a ser el máximo de ese breakpoint (estirar más allá del contenido vuelve al contenido)
   - Fuera de edit mode no se persiste nada: los cambios de alto por contenido no escriben en HA
 - Layout persistido en HA (`frontend/set_user_data`) bajo `mi-dashboard-tabs-v2` (px). Si no existe, se migra desde `mi-dashboard-tabs-v1` (filas de 100 + 16 px → ×116), que queda intacto para builds viejos del panel
+- Una card nueva en los defaults (`MAIN_ITEM_IDS` + layouts) se suma sola a los layouts ya guardados (`addNewCards`: abajo de la columna más corta); no hace falta subir `TABS_VERSION`, que los reinicia
 - **Edit mode**: botón "Editar / Listo" en el header activa `editMode` en `layout-store`
   - En edit mode se muestra overlay azul punteado sobre cada card (bloquea clics a los controles)
   - El handle de resize (esquina SE) aparece mediante `.layout-edit-mode .react-resizable-handle { opacity: 1 }`
@@ -161,6 +164,7 @@ Colores de acento fijos en Tailwind: `accent-blue`, `accent-green`, `accent-yell
 | `bano` | `<Bano>` | 0,5,1,2 |
 | `pasillo` | `<EntradaPasillo>` | 1,4,1,3 |
 | `balcon` | `<Balcon>` | 2,6,1,2 |
+| `lavadero` | `<Lavadero>` | 2,8,1,4 |
 | `vacuum` | `<VacuumCard>` | 3,5,1,3 |
 | `weather` | `<WeatherWidget>` | 0,8,4,3 |
 | `energy` | `<EnergyChart>` | 0,11,2,5 |
@@ -221,6 +225,11 @@ Colores de acento fijos en Tailwind: `accent-blue`, `accent-green`, `accent-yell
 - Los helpers `schedule.*` son de colección (no config entries): se escriben con WS `schedule/update` (requiere `name`). Cada bloque lleva `data` (`sweep_only`, `suction`, `passes`) que HA expone como atributos mientras está activo.
 - El dashboard provisiona `script.mi_dashboard_limpieza_robot` y reescribe la automatización `automation.limpieza_robot_schedule` (REST `/api/config/...`, solo si cambiaron). "Solo aspirado" pasa por el script para que HA restaure los modos por habitación al volver a la base.
 - El robot también tiene horarios nativos de la app (atributo `schedule` del vacuum) que corren independientes de HA.
+
+### Lavarropas Samsung (integración LocalThings)
+- Control local; reemplaza a SmartThings, que desde 12/2026 exige un plan pago. `WasherCard` recibe `sensor.<slug>_estado` (`idle`/`active`/`pause`) y arma el resto con el slug.
+- Con `binary_sensor.<slug>_smart_control` en `off` el equipo ignora las órdenes: se activa en el propio lavarropas.
+- El programa llega como código (`34`); los nombres están en `PROGRAMS`.
 
 ### Plano 3D (panel aparte `mi-plano`, `dist/plano.js`)
 - Es otra entrada del menú lateral de HA, no una pestaña del dashboard: HA solo baja `plano.js` al abrir ese panel. En dev: `http://localhost:5173/plano.html`.

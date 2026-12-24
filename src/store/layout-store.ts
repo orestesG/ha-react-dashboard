@@ -47,6 +47,7 @@ const DEFAULT_MAIN_LG: LayoutItem[] = [
   { i: 'bano',      x: 2, y: 4,  w: 1, h: 2 },
   { i: 'balcon',    x: 2, y: 6,  w: 1, h: 2 },
   { i: 'pasillo',   x: 3, y: 6,  w: 1, h: 3 },
+  { i: 'lavadero',  x: 2, y: 8,  w: 1, h: 4 },
 ]
 
 const DEFAULT_MAIN_MD: LayoutItem[] = [
@@ -59,6 +60,7 @@ const DEFAULT_MAIN_MD: LayoutItem[] = [
   { i: 'pasillo',   x: 1, y: 13, w: 1, h: 3 },
   { i: 'vacuum',    x: 0, y: 14, w: 1, h: 3 },
   { i: 'balcon',    x: 0, y: 17, w: 1, h: 2 },
+  { i: 'lavadero',  x: 1, y: 16, w: 1, h: 4 },
 ]
 
 const DEFAULT_MAIN_SM: LayoutItem[] = DEFAULT_MAIN_LG.map((item, idx) => ({
@@ -106,7 +108,7 @@ export interface TabDef {
 
 const MAIN_ITEM_IDS = [
   'favorites','living','cocina','oficina','cuarto','bano',
-  'pasillo','balcon','vacuum',
+  'pasillo','balcon','vacuum','lavadero',
 ]
 
 const DETALLE_ITEM_IDS = ['weather','energy','battery','commute']
@@ -131,6 +133,29 @@ const DEFAULT_TABS: TabDef[] = tabsRowsToPx([
     layouts: { lg: DEFAULT_DETALLE_LG, md: DEFAULT_DETALLE_MD, sm: DEFAULT_DETALLE_SM },
   },
 ])
+
+/** Cards added to the defaults after the layout was stored: each goes to the bottom of the shortest column, the rest stays put */
+function addNewCards(tabs: TabDef[]): TabDef[] {
+  return tabs.map((tab) => {
+    const defaults = DEFAULT_TABS.find((d) => d.id === tab.id)
+    const missing = defaults?.itemIds.filter((id) => !tab.itemIds.includes(id)) ?? []
+    if (!defaults || missing.length === 0) return tab
+    const layouts = Object.fromEntries(Object.entries(tab.layouts).map(([bp, stored]) => {
+      const layout = [...(stored ?? [])]
+      for (const id of missing) {
+        const item = defaults.layouts[bp]?.find((l) => l.i === id)
+        if (!item || layout.some((l) => l.i === id)) continue
+        const cols = Math.max(1, ...layout.map((l) => l.x + l.w))
+        const bottoms = Array.from({ length: cols }, (_, x) =>
+          Math.max(0, ...layout.filter((l) => l.x <= x && x < l.x + l.w).map((l) => l.y + l.h)))
+        const y = Math.min(...bottoms)
+        layout.push({ ...item, x: bottoms.indexOf(y), y })
+      }
+      return [bp, layout]
+    }))
+    return { ...tab, itemIds: [...tab.itemIds, ...missing], layouts }
+  })
+}
 
 // ── Persisted shape ───────────────────────────────────────────────────────────
 
@@ -229,7 +254,7 @@ export const useLayoutStore = create<LayoutState>((set) => ({
         // HA has up-to-date data — apply it (cross-device sync).
         // Always start on the first tab so heavy cards on other tabs load on demand.
         // The 3D plan was a tab in dev builds before it moved to its own HA panel: drop it if it was saved
-        set({ tabs: haData.tabs.filter((t) => t.id !== 'plano'), activeTabId: 'main' })
+        set({ tabs: addNewCards(haData.tabs.filter((t) => t.id !== 'plano')), activeTabId: 'main' })
       } else {
         // No px layout yet: convert the row-based one (HA, or localStorage on a first run)
         let tabs = DEFAULT_TABS
