@@ -1,16 +1,87 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useEntity } from "../../hooks/useEntity";
 import { useHAStore } from "../../store/ha-store";
 import { callService } from "../../lib/ha-client";
+import { AppIcon } from "../ui/AppIcon";
 import { FavoriteStar } from "../ui/FavoriteStar";
-import { Play, Pause, SkipBack, SkipForward, Tv, Power } from "lucide-react";
+import {
+  ArrowLeft, Cable, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Gamepad2, House, Minus, Pause, Play, Plus, Power,
+  SkipBack, SkipForward, Tv, VolumeX, X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 interface MediaPlayerCardProps {
   entityId: string;
   name: string;
 }
 
+// Los televisores Samsung nuevos no informan sus apps: se abren por su id de Tizen
+const APPS = [
+  { id: "3201907018807", name: "Netflix", icon: "netflix" },
+  { id: "111299001912", name: "YouTube", icon: "youtube" },
+  { id: "3201910019365", name: "Prime", icon: "primevideo" },
+  { id: "3201901017640", name: "Disney+", icon: "disneyplus" },
+  { id: "3201606009684", name: "Spotify", icon: "spotify" },
+];
+
+/** MediaPlayerEntityFeature.TURN_ON */
+const TURN_ON = 128;
+
+interface RemoteKey {
+  key: string;
+  label: string;
+  icon?: LucideIcon;
+}
+
+// Tres filas de cinco: navegación a la izquierda, pad en el centro y volumen a la derecha
+const REMOTE_ROWS: (RemoteKey | null)[][] = [
+  [{ key: "KEY_HOME", label: "Inicio", icon: House }, null, { key: "KEY_UP", label: "Arriba", icon: ChevronUp }, null, { key: "KEY_VOLUP", label: "Subir volumen", icon: Plus }],
+  [{ key: "KEY_RETURN", label: "Volver", icon: ArrowLeft }, { key: "KEY_LEFT", label: "Izquierda", icon: ChevronLeft }, { key: "KEY_ENTER", label: "OK" }, { key: "KEY_RIGHT", label: "Derecha", icon: ChevronRight }, { key: "KEY_VOLDOWN", label: "Bajar volumen", icon: Minus }],
+  [null, null, { key: "KEY_DOWN", label: "Abajo", icon: ChevronDown }, null, { key: "KEY_MUTE", label: "Silenciar", icon: VolumeX }],
+];
+
+const remoteBtn = "h-12 rounded-xl bg-bg-tertiary text-text-primary text-sm font-medium flex items-center justify-center transition-all active:scale-95";
+
+/** Control remoto y apps de un televisor Samsung (integración samsungtv) */
+function RemotePad({ entityId, remoteId, sources }: { entityId: string; remoteId: string; sources: string[] }) {
+  const connection = useHAStore((s) => s.connection);
+  const call = (domain: string, service: string, data: Record<string, unknown>, target: string) => {
+    if (connection) void callService(connection, domain, service, data, { entity_id: target }).catch(() => { /* ya quedó en el log de HA */ });
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-5 gap-2">
+        {REMOTE_ROWS.flat().map((k, i) => k === null ? <span key={i} /> : (
+          <button key={k.key} type="button" aria-label={k.label} onClick={() => call("remote", "send_command", { command: k.key }, remoteId)} className={remoteBtn}>
+            {k.icon ? <k.icon size={18} /> : k.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {APPS.map((app) => (
+          <button key={app.id} type="button" onClick={() => call("media_player", "play_media", { media_content_type: "app", media_content_id: app.id }, entityId)} className={`${remoteBtn} min-w-0 px-2 gap-1.5`}>
+            <AppIcon app={app.icon} />
+            <span className="truncate">{app.name}</span>
+          </button>
+        ))}
+        {sources.map((source) => (
+          <button key={source} type="button" onClick={() => call("media_player", "select_source", { source }, entityId)} className={`${remoteBtn} min-w-0 px-2 gap-1.5`}>
+            {source === "TV" ? <Tv size={18} className="shrink-0" /> : <Cable size={18} className="shrink-0" />}
+            <span className="truncate">{source}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
   const { entity, loading } = useEntity(entityId);
+  const remoteId = entityId.replace("media_player.", "remote.");
+  const hasRemote = useEntity(remoteId).entity !== undefined;
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  const [waking, setWaking] = useState(false);
   const connection = useHAStore((s) => s.connection);
 
   const state = entity?.state;
@@ -21,6 +92,14 @@ export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
 
   const togglePower = async () => {
     if (!connection) return;
+    // samsungtv no sabe encender: se usa la tecla del control. Como esa tecla alterna y HA
+    // demora en ver el cambio, el botón queda bloqueado para que otro toque no lo apague
+    if (isOff && hasRemote && !(Number(entity?.attributes?.supported_features) & TURN_ON)) {
+      setWaking(true);
+      setTimeout(() => setWaking(false), 30_000);
+      await callService(connection, "remote", "send_command", { command: "KEY_POWER" }, { entity_id: remoteId }).catch(() => setWaking(false));
+      return;
+    }
     await callService(
       connection,
       "media_player",
@@ -77,12 +156,13 @@ export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
               ? "bg-accent-green/20 text-accent-green"
               : "bg-accent-yellow/20 text-accent-yellow"
           }`}>
-            {isOff ? "Off" : isPlaying ? "Playing" : "Paused"}
+            {isOff ? (waking ? "Encendiendo…" : "Off") : isPlaying ? "Playing" : state === "on" ? "On" : "Paused"}
           </span>
           <FavoriteStar entityId={entityId} />
           <button
             onClick={togglePower}
-            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all active:scale-95 ${
+            disabled={isOff && waking}
+            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all active:scale-95 disabled:animate-pulse ${
               isOff
                 ? "bg-accent-green/20 text-accent-green hover:bg-accent-green/30"
                 : "bg-accent-red/20 text-accent-red hover:bg-accent-red/30"
@@ -116,7 +196,34 @@ export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
           >
             <SkipForward size={18} />
           </button>
+
+          {hasRemote && (
+            <button
+              onClick={() => setRemoteOpen(true)}
+              aria-label="Control remoto y apps"
+              aria-haspopup="dialog"
+              className="w-11 h-11 rounded-xl bg-bg-secondary text-text-secondary hover:text-text-primary flex items-center justify-center transition-all active:scale-95"
+            >
+              <Gamepad2 size={18} />
+            </button>
+          )}
         </div>
+      )}
+
+      {remoteOpen && createPortal(
+        // stopPropagation: el evento de React sube del portal a la ventana que contiene la card
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={(e) => { e.stopPropagation(); setRemoteOpen(false); }}>
+          <div className="max-w-sm w-full max-h-full overflow-y-auto bg-bg-secondary border border-border-main rounded-2xl p-5 space-y-4" role="dialog" aria-modal="true" aria-label={`Control remoto: ${name}`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 -my-2 -mr-2">
+              <h2 className="text-base font-semibold text-text-primary truncate">{name}</h2>
+              <button onClick={() => setRemoteOpen(false)} aria-label="Cerrar control remoto" className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors">
+                <X size={18} />
+              </button>
+            </div>
+            <RemotePad entityId={entityId} remoteId={remoteId} sources={(entity?.attributes?.source_list as string[] | undefined) ?? []} />
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

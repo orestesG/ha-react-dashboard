@@ -3,7 +3,6 @@ import { AreaCard } from "../components/widgets/AreaCard";
 import { SwitchTile } from "../components/controls/SwitchTile";
 import { LightTile } from "../components/controls/LightTile";
 import { CoverTile } from "../components/controls/CoverTile";
-import { MediaPlayerCard } from "../components/controls/MediaPlayerCard";
 import { ClimateCard } from "../components/controls/ClimateCard";
 
 export function Living() {
@@ -23,7 +22,6 @@ export function Living() {
       <LightTile entityId="light.living_led_espejo" name="Espejo LED" />
       <CoverTile entityId="cover.living_persiana" name="Persiana" />
       <CoverTile entityId="cover.curtain_3_c564" name="Cortina" />
-      <MediaPlayerCard entityId="media_player.cuarto_principal_proyector" name="TV" />
       <ClimateCard entityId="climate.living_deshumidificador" name="El Seco" />
     </AreaCard>
   );
