@@ -228,7 +228,9 @@ Colores de acento fijos en Tailwind: `accent-blue`, `accent-green`, `accent-yell
 
 ### Lavarropas Samsung (integración LocalThings)
 - Control local; reemplaza a SmartThings, que desde 12/2026 exige un plan pago. `WasherCard` recibe `sensor.<slug>_estado` (`idle`/`active`/`pause`) y arma el resto con el slug.
-- Con `binary_sensor.<slug>_smart_control` en `off` el equipo ignora las órdenes: se activa en el propio lavarropas.
+- Con `binary_sensor.<slug>_smart_control` en `off` el equipo ignora las órdenes: se activa en el propio lavarropas. Mientras está en `on` la puerta queda trabada (confirmado en la máquina), así que se carga la ropa antes.
+- `binary_sensor.<slug>_bloqueo_infantil` es `device_class: lock`: `on` = desbloqueado, `off` = bloqueado. Solo lectura.
+- "Programar" usa `input_datetime.<slug>_hora_programada` + `input_boolean.<slug>_lavado_programado_activo`; el arranque y el aviso si falla los hace una automatización de HA.
 - El programa llega como código (`34`); los nombres están en `PROGRAMS`.
 
 ### Plano 3D (panel aparte `mi-plano`, `dist/plano.js`)

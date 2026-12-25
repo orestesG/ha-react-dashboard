@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Lock, Pause, Play, Square, WashingMachine, Waves } from "lucide-react";
+import { AlertTriangle, CalendarClock, Lock, Pause, Play, Square, WashingMachine, Waves, X } from "lucide-react";
 import { useEntity } from "../../hooks/useEntity";
 import { useHAStore } from "../../store/ha-store";
 import { callService } from "../../lib/ha-client";
@@ -32,6 +32,21 @@ const TEMPERATURES: Record<string, string> = { cold: "Fría" };
 const SPINS: Record<string, string> = { rinse_hold: "Sin desagote", no_spin: "Sin centrifugar" };
 
 const known = (state: string | undefined) => (state === undefined || state === "unknown" || state === "unavailable" ? undefined : state);
+
+/** Próxima vez que el reloj marque HH:MM (hoy, o mañana si ya pasó) */
+function nextStart(time: string): Date {
+  const [h, m] = time.split(":").map(Number);
+  const date = new Date();
+  date.setHours(h, m, 0, 0);
+  if (date.getTime() <= Date.now()) date.setDate(date.getDate() + 1);
+  return date;
+}
+
+function describeStart(date: Date): string {
+  const days = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+  const day = days === 0 ? "hoy" : days === 1 ? "mañana" : `el ${date.toLocaleDateString("es", { day: "numeric", month: "numeric" })}`;
+  return `${day} a las ${date.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
 
 interface OptionSelectProps {
   entityId: string;
@@ -67,16 +82,21 @@ export function WasherCard({ entityId, name }: WasherCardProps) {
   const { state, loading } = useEntity(entityId);
   const power = useEntity(`binary_sensor.${slug}_encendido`).state;
   const smartControl = useEntity(`binary_sensor.${slug}_smart_control`).state;
-  const childLock = useEntity(`binary_sensor.${slug}_bloqueo_infantil`).isOn;
+  // device_class "lock": en HA "on" es desbloqueado y "off" es bloqueado
+  const childLock = useEntity(`binary_sensor.${slug}_bloqueo_infantil`).state === "off";
   const phase = known(useEntity(`sensor.${slug}_fase`).state);
   const percent = Number(known(useEntity(`sensor.${slug}_avance`).state) ?? 0);
   const minutesLeft = known(useEntity(`sensor.${slug}_tiempo_restante`).state);
   const finish = known(useEntity(`sensor.${slug}_fin_estimado`).state);
   const drumCycles = known(useEntity(`sensor.${slug}_limpieza_tambor_ciclos`).state);
+  // El arranque programado lo ejecuta una automatización de HA con estos dos ayudantes
+  const scheduleTime = useEntity(`input_datetime.${slug}_hora_programada`).attributes?.timestamp as number | undefined;
+  const scheduleOn = useEntity(`input_boolean.${slug}_lavado_programado_activo`).isOn;
   const connection = useHAStore((s) => s.connection);
 
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [startAt, setStartAt] = useState<string | null>(null);   // null = selector cerrado
 
   const offline = known(state) === undefined;
   const isRunning = state === "active";
@@ -85,20 +105,27 @@ export function WasherCard({ entityId, name }: WasherCardProps) {
   // Sin Smart Control el lavarropas ignora las órdenes (y LocalThings las rechaza)
   const canControl = !offline && smartControl === "on" && !busy && connection !== null;
 
-  const run = async (domain: string, service: string, target: string, data?: Record<string, unknown>) => {
-    if (!connection) return;
+  const run = async (domain: string, service: string, target: string, data?: Record<string, unknown>): Promise<boolean> => {
+    if (!connection) return false;
     setBusy(true);
     setFailed(false);
     try {
       await callService(connection, domain, service, data, { entity_id: target });
+      return true;
     } catch {
       setFailed(true);   // callService ya lo dejó en el log de HA
+      return false;
     } finally {
       setBusy(false);
     }
   };
   const press = (button: string) => void run("button", "press", `button.${slug}_${button}`);
   const select = (target: string, option: string) => void run("select", "select_option", target, { option });
+  const setSchedule = (on: boolean) => run("input_boolean", on ? "turn_on" : "turn_off", `input_boolean.${slug}_lavado_programado_activo`);
+  const schedule = async (time: string) => {
+    const timestamp = nextStart(time).getTime() / 1000;
+    if (await run("input_datetime", "set_datetime", `input_datetime.${slug}_hora_programada`, { timestamp }) && await setSchedule(true)) setStartAt(null);
+  };
 
   if (loading) {
     return (
@@ -167,12 +194,45 @@ export function WasherCard({ entityId, name }: WasherCardProps) {
             <Play size={16} className="shrink-0" /> {isPaused ? "Reanudar" : "Iniciar"}
           </button>
         )}
+        {!inCycle && !scheduleOn && (
+          <button type="button" onClick={() => setStartAt(startAt === null ? "" : null)} disabled={!canControl} aria-expanded={startAt !== null} className={`flex-1 ${actionBtn} ${secondaryBtn}`}>
+            <CalendarClock size={16} className="shrink-0" /> Programar
+          </button>
+        )}
         {inCycle && (
           <button type="button" onClick={() => press("detener")} disabled={!canControl} className={`flex-1 ${actionBtn} ${secondaryBtn}`}>
             <Square size={16} className="shrink-0" /> Detener
           </button>
         )}
       </div>
+
+      {scheduleOn && scheduleTime !== undefined ? (
+        <div className="flex items-center justify-between gap-2 pl-3 rounded-xl bg-accent-blue/20 text-accent-blue">
+          <span className="flex items-center gap-2 min-w-0 text-sm font-medium">
+            <CalendarClock size={16} className="shrink-0" />
+            <span className="truncate">Arranca {describeStart(new Date(scheduleTime * 1000))}</span>
+          </span>
+          <button type="button" onClick={() => void setSchedule(false)} disabled={busy || !connection} aria-label="Cancelar lavado programado" className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl transition enabled:active:scale-95 disabled:opacity-40">
+            <X size={16} />
+          </button>
+        </div>
+      ) : startAt !== null && !inCycle && (
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <input
+              type="time"
+              value={startAt}
+              onChange={(e) => setStartAt(e.target.value)}
+              aria-label="Hora de inicio"
+              className="flex-1 min-w-0 h-11 px-3 rounded-xl bg-bg-secondary text-text-primary text-sm border border-transparent focus-visible:outline-none focus-visible:border-accent-blue dark:[color-scheme:dark]"
+            />
+            <button type="button" onClick={() => void schedule(startAt)} disabled={!canControl || !startAt} className={`flex-1 ${actionBtn} ${primaryBtn}`}>Confirmar</button>
+          </div>
+          <p className="text-xs text-text-secondary">
+            {startAt ? `Arranca ${describeStart(nextStart(startAt))}. ` : ""}Dejá la ropa cargada, la puerta cerrada y Smart Control activo.
+          </p>
+        </div>
+      )}
 
       {(childLock || drumCycles !== undefined) && !offline && (
         <div className="flex flex-wrap gap-2">
@@ -183,10 +243,14 @@ export function WasherCard({ entityId, name }: WasherCardProps) {
 
       {failed ? (
         <p className="flex items-center gap-2 text-xs text-accent-red">
-          <AlertTriangle size={14} className="shrink-0" /> El lavarropas no aceptó la orden
+          <AlertTriangle size={14} className="shrink-0" /> No se pudo completar la orden
         </p>
-      ) : !offline && smartControl !== "on" && (
-        <p className="text-xs text-text-secondary">Activá Smart Control en el lavarropas para manejarlo desde acá.</p>
+      ) : offline ? null : smartControl === "on" ? !inCycle && (
+        <p className="flex items-center gap-2 text-xs text-text-secondary">
+          <Lock size={14} className="shrink-0" /> Puerta trabada por Smart Control. Para abrirla, apagalo en el lavarropas.
+        </p>
+      ) : (
+        <p className="text-xs text-text-secondary">{scheduleOn ? "Smart Control está apagado: activalo en el lavarropas o el lavado programado no va a arrancar." : "Cargá la ropa y activá Smart Control en el lavarropas para manejarlo desde acá. Al activarlo se traba la puerta."}</p>
       )}
     </div>
   );
