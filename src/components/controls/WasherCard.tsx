@@ -13,7 +13,7 @@ interface WasherCardProps {
 
 // LocalThings expone el programa como código; estos son los nombres de la tabla 02 de Samsung
 const PROGRAMS: Record<string, string> = {
-  "1b": "Algodón", "35": "Algodón Eco", "1e": "Rápido 15'", "1f": "Frío intenso", "34": "Mezcla",
+  "1b": "Algodón", "35": "Algodón Eco", "1e": "Rápido 15'", "1f": "Frío intenso", "34": "Lavado diario",
   "33": "Toallas", "24": "Ropa de cama", "32": "Camisas", "25": "Sintéticos", "26": "Delicados",
   "20": "Higiene", "22": "Lana", "23": "Impermeable", "2f": "Ropa deportiva", "21": "Color",
   "2d": "Silencioso", "30": "Día nublado", "27": "Enjuague + centrifugado", "28": "Solo centrifugado",

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useEntity } from "../../hooks/useEntity";
 import { useHAStore } from "../../store/ha-store";
@@ -6,7 +7,7 @@ import { callService } from "../../lib/ha-client";
 import { AppIcon } from "../ui/AppIcon";
 import { FavoriteStar } from "../ui/FavoriteStar";
 import {
-  ArrowLeft, Cable, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Gamepad2, House, Minus, Pause, Play, Plus, Power,
+  ArrowLeft, Cable, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Gamepad2, House, Minus, Move, Pause, Pointer, Play, Plus, Power,
   SkipBack, SkipForward, Tv, VolumeX, X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -22,6 +23,7 @@ const APPS = [
   { id: "111299001912", name: "YouTube", icon: "youtube" },
   { id: "3201910019365", name: "Prime", icon: "primevideo" },
   { id: "3201901017640", name: "Disney+", icon: "disneyplus" },
+  { id: "3202301029760", name: "HBO", icon: "hbo" },
   { id: "3201606009684", name: "Spotify", icon: "spotify" },
 ];
 
@@ -41,19 +43,67 @@ const REMOTE_ROWS: (RemoteKey | null)[][] = [
   [null, null, { key: "KEY_DOWN", label: "Abajo", icon: ChevronDown }, null, { key: "KEY_MUTE", label: "Silenciar", icon: VolumeX }],
 ];
 
+// Con el panel táctil las flechas sobran: queda una sola fila
+const TOUCH_ROW = ["KEY_HOME", "KEY_RETURN", "KEY_VOLDOWN", "KEY_MUTE", "KEY_VOLUP"].map((key) => REMOTE_ROWS.flat().find((k) => k?.key === key) ?? null);
+
+/** Píxeles que hay que deslizar para mover el foco un lugar */
+const SWIPE_STEP = 56;
+
+/** Panel táctil: deslizar mueve el foco, tocar es OK. HA solo manda teclas, no puede mover un cursor libre */
+function TouchPad({ onKey }: { onKey: (key: string) => void }) {
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, moved: false };
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || !e.isPrimary) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_STEP) return;
+    onKey(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "KEY_RIGHT" : "KEY_LEFT") : (dy > 0 ? "KEY_DOWN" : "KEY_UP"));
+    drag.current = { x: e.clientX, y: e.clientY, moved: true };
+  };
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || !e.isPrimary) return;
+    drag.current = null;
+    // Un deslizamiento corto no es un toque: no manda nada
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) onKey("KEY_ENTER");
+  };
+
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => { drag.current = null; }}
+      className="h-52 rounded-2xl bg-bg-tertiary border border-border-main active:border-accent-blue flex flex-col items-center justify-center gap-2 text-text-secondary touch-none select-none cursor-pointer transition-colors"
+    >
+      <Pointer size={22} />
+      <p className="text-xs">Deslizá para moverte, tocá para OK</p>
+    </div>
+  );
+}
+
 const remoteBtn = "h-12 rounded-xl bg-bg-tertiary text-text-primary text-sm font-medium flex items-center justify-center transition-all active:scale-95";
 
 /** Control remoto y apps de un televisor Samsung (integración samsungtv) */
-function RemotePad({ entityId, remoteId, sources }: { entityId: string; remoteId: string; sources: string[] }) {
+function RemotePad({ entityId, remoteId, sources, arrows }: { entityId: string; remoteId: string; sources: string[]; arrows: boolean }) {
   const connection = useHAStore((s) => s.connection);
   const call = (domain: string, service: string, data: Record<string, unknown>, target: string) => {
     if (connection) void callService(connection, domain, service, data, { entity_id: target }).catch(() => { /* ya quedó en el log de HA */ });
   };
+  const sendKey = (command: string) => call("remote", "send_command", { command }, remoteId);
   return (
     <div className="space-y-3">
+      {!arrows && <TouchPad onKey={sendKey} />}
       <div className="grid grid-cols-5 gap-2">
-        {REMOTE_ROWS.flat().map((k, i) => k === null ? <span key={i} /> : (
-          <button key={k.key} type="button" aria-label={k.label} onClick={() => call("remote", "send_command", { command: k.key }, remoteId)} className={remoteBtn}>
+        {(arrows ? REMOTE_ROWS.flat() : TOUCH_ROW).map((k, i) => k === null ? <span key={i} /> : (
+          <button key={k.key} type="button" aria-label={k.label} onClick={() => sendKey(k.key)} className={remoteBtn}>
             {k.icon ? <k.icon size={18} /> : k.label}
           </button>
         ))}
@@ -81,6 +131,7 @@ export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
   const remoteId = entityId.replace("media_player.", "remote.");
   const hasRemote = useEntity(remoteId).entity !== undefined;
   const [remoteOpen, setRemoteOpen] = useState(false);
+  const [arrows, setArrows] = useState(false);
   const [waking, setWaking] = useState(false);
   const connection = useHAStore((s) => s.connection);
 
@@ -215,12 +266,15 @@ export function MediaPlayerCard({ entityId, name }: MediaPlayerCardProps) {
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={(e) => { e.stopPropagation(); setRemoteOpen(false); }}>
           <div className="max-w-sm w-full max-h-full overflow-y-auto bg-bg-secondary border border-border-main rounded-2xl p-5 space-y-4" role="dialog" aria-modal="true" aria-label={`Control remoto: ${name}`} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 -my-2 -mr-2">
-              <h2 className="text-base font-semibold text-text-primary truncate">{name}</h2>
+              <h2 className="text-base font-semibold text-text-primary truncate flex-1">{name}</h2>
+              <button onClick={() => setArrows(!arrows)} className="h-11 shrink-0 px-3 flex items-center gap-2 rounded-xl text-sm text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors">
+                {arrows ? <Pointer size={16} /> : <Move size={16} />} {arrows ? "Panel táctil" : "Flechas"}
+              </button>
               <button onClick={() => setRemoteOpen(false)} aria-label="Cerrar control remoto" className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors">
                 <X size={18} />
               </button>
             </div>
-            <RemotePad entityId={entityId} remoteId={remoteId} sources={(entity?.attributes?.source_list as string[] | undefined) ?? []} />
+            <RemotePad entityId={entityId} remoteId={remoteId} arrows={arrows} sources={(entity?.attributes?.source_list as string[] | undefined) ?? []} />
           </div>
         </div>,
         document.body
