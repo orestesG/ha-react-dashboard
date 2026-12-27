@@ -2,6 +2,7 @@
 // dashboard.config.ts is gitignored — your values stay local.
 import { Sunrise, Moon, Briefcase, ShoppingCart, School } from 'lucide-react'
 import type { CommuteRoute, CommuteTrip } from './components/widgets/CommuteCard'
+import type { HealthProfile } from './lib/health'
 
 // ── Presence ──────────────────────────────────────────────────────────────────
 // person entity used for commute chip visibility (hides when not_home)
@@ -65,4 +66,10 @@ export const commuteTrips: CommuteTrip[] = [
       { entityId: 'sensor.waze_school_to_work', label: 'Work' },
     ],
   },
+]
+
+// ── Health (Bodymiscale) ──────────────────────────────────────────────────────
+// prefix: common part of the profile's sensor ids (sensor.alice_weight, sensor.alice_body_fat…)
+export const healthProfiles: HealthProfile[] = [
+  { name: 'Alice', prefix: 'sensor.alice' },
 ]

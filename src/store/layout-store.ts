@@ -97,6 +97,12 @@ const DEFAULT_DETALLE_SM: LayoutItem[] = DEFAULT_DETALLE_LG.map((item, idx) => (
   ...item, x: 0, y: idx * 4, w: 1,
 }))
 
+// ── Salud default layout (body composition history) ───────────────────────────
+
+const DEFAULT_SALUD_LG: LayoutItem[] = [{ i: 'health', x: 0, y: 0, w: 4, h: 9 }]
+const DEFAULT_SALUD_MD: LayoutItem[] = [{ i: 'health', x: 0, y: 0, w: 2, h: 10 }]
+const DEFAULT_SALUD_SM: LayoutItem[] = [{ i: 'health', x: 0, y: 0, w: 1, h: 13 }]
+
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
 export interface TabDef {
@@ -132,11 +138,18 @@ const DEFAULT_TABS: TabDef[] = tabsRowsToPx([
     itemIds: DETALLE_ITEM_IDS,
     layouts: { lg: DEFAULT_DETALLE_LG, md: DEFAULT_DETALLE_MD, sm: DEFAULT_DETALLE_SM },
   },
+  {
+    id:      'salud',
+    label:   'Salud',
+    itemIds: ['health'],
+    layouts: { lg: DEFAULT_SALUD_LG, md: DEFAULT_SALUD_MD, sm: DEFAULT_SALUD_SM },
+  },
 ])
 
-/** Cards added to the defaults after the layout was stored: each goes to the bottom of the shortest column, the rest stays put */
+/** Cards added to the defaults after the layout was stored: each goes to the bottom of the shortest column, the rest stays put. New tabs go last */
 function addNewCards(tabs: TabDef[]): TabDef[] {
-  return tabs.map((tab) => {
+  const newTabs = DEFAULT_TABS.filter((d) => !tabs.some((t) => t.id === d.id))
+  return [...tabs.map((tab) => {
     const defaults = DEFAULT_TABS.find((d) => d.id === tab.id)
     const missing = defaults?.itemIds.filter((id) => !tab.itemIds.includes(id)) ?? []
     if (!defaults || missing.length === 0) return tab
@@ -154,7 +167,7 @@ function addNewCards(tabs: TabDef[]): TabDef[] {
       return [bp, layout]
     }))
     return { ...tab, itemIds: [...tab.itemIds, ...missing], layouts }
-  })
+  }), ...newTabs]
 }
 
 // ── Persisted shape ───────────────────────────────────────────────────────────

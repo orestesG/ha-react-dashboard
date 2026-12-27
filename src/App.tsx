@@ -27,11 +27,12 @@ import { EnergyChip } from "./components/widgets/EnergyChip";
 import { CommuteCard } from "./components/widgets/CommuteCard";
 import { CommuteChip } from "./components/widgets/CommuteChip";
 import { ExchangeRateCard } from "./components/widgets/ExchangeRateCard";
+import { HealthCard } from "./components/widgets/HealthCard";
 import { TabBar } from "./components/ui/TabBar";
 import { GridSkeleton } from "./components/ui/GridSkeleton";
 import { HAMenuButton } from "./components/ui/HAMenuButton";
 import { LayoutGrid, RotateCcw, Check, GripHorizontal } from "lucide-react";
-import { PERSON_ENTITY, VACUUM_ENTITY, batterySensors, scenes, commuteRoutes, commuteTrips } from "./dashboard.config";
+import { PERSON_ENTITY, VACUUM_ENTITY, batterySensors, scenes, commuteRoutes, commuteTrips, healthProfiles } from "./dashboard.config";
 
 const HA_URL = import.meta.env.VITE_HA_URL || "";
 const HA_TOKEN = import.meta.env.VITE_HA_TOKEN || "";
@@ -305,6 +306,7 @@ function App({ panelMode = false, showMenuButton = false }: AppProps) {
             {items.includes('battery')        && <div key="battery"><GridItem id="battery" editMode={editMode} {...fitProps("battery")}><BatteryWidget sensors={batterySensors} /></GridItem></div>}
             {items.includes('commute')        && <div key="commute"><GridItem id="commute" editMode={editMode} {...fitProps("commute")}><CommuteCard routes={commuteRoutes} trips={commuteTrips} personEntityId={PERSON_ENTITY} /></GridItem></div>}
             {items.includes('exchange-rates') && <div key="exchange-rates"><GridItem id="exchange-rates" editMode={editMode} {...fitProps("exchange-rates")}><ExchangeRateCard /></GridItem></div>}
+            {items.includes('health')         && <div key="health"><GridItem id="health" editMode={editMode} {...fitProps("health")}><HealthCard profiles={healthProfiles} /></GridItem></div>}
           </ResponsiveGridLayout>
         )}
       </div>
