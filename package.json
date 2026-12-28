@@ -18,7 +18,7 @@
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-grid-layout": "^2.3.0",
+    "react-grid-layout": "^3.1.0",
     "recharts": "^3.11.3",
     "three": "^0.187.0",
     "zustand": "^5.1.0"
